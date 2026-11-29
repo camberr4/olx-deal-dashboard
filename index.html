@@ -133,6 +133,8 @@ input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}
 .right .actions>:first-child{grid-column:1/-1}
 .prices{font-size:13px;color:var(--muted);line-height:1.45}
 .prices b{color:var(--ink);font-size:15px}
+.sites{display:flex;flex-wrap:wrap;gap:5px;min-width:240px}
+.sites .btn{padding:4px 10px;font-size:13px;border-radius:999px}
 .section-title{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px}
 .section-title h3{margin:0}
 .section-title p{margin:0;color:var(--muted);font-size:13.5px}
@@ -295,7 +297,7 @@ const ago = iso => { if (!iso) return "–"; const m = (Date.now() - new Date(is
 const dayFmt = d => d ? new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString("pl-PL") : "–";
 const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const COND = {new:"new", like_new:"like new", good:"good", fair:"fair", poor:"poor", for_parts:"for parts"};
-const SITE = {olx: "OLX", al: "Allegro Lokalnie"};
+const SITE = {olx: "OLX", al: "Allegro Lokalnie", vt: "Vinted", fb: "Facebook", sp: "Sprzedajemy", ap: "Allegro"};
 const siteName = l => SITE[l.site] || "OLX";
 const store = {
   get(k, d) { try { const v = localStorage.getItem("db_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -432,7 +434,7 @@ function pendingFeedback(id) { let k = null; for (const p of pending) if (p.cmd.
 function pendingBought(id) { return pending.some(p => p.cmd.type === "buy" && p.cmd.listing_id === id); }
 // live status of a full "details" check: opened → checking → result
 const pathOf = u => { try { return new URL(u).pathname.toLowerCase().replace(/\/$/, ""); } catch { return ""; } };
-const sameListing = (l, it) => (l.site !== "al" && it.id != null && String(it.id) === String(l.id)) || pathOf(it.url) === pathOf(l.url);
+const sameListing = (l, it) => (l.site === "olx" && it.id != null && String(it.id) === String(l.id)) || pathOf(it.url) === pathOf(l.url);
 let opened = store.get("opened", {}), checked = store.get("checked", {});
 function liveState(l) {
   if (pending.some(p => p.cmd.type === "analyze" && (p.cmd.items || []).some(it => it.desc && sameListing(l, it)))) return "checking";
@@ -522,10 +524,10 @@ function chipsFor(l) {
   c.push(`<span class="chip">posted ${ago(l.created)}</span>`);
   if (l.bought_olx) c.push(`<span class="chip r">bought by someone via OLX Delivery</span>`);
   else if (l.status !== "active") c.push(`<span class="chip r">listing gone</span>`);
-  else if (l.site === "al") c.push(`<span class="chip">${l.delivery ? "delivery" : "pickup only"}</span>`);
+  else if (l.site !== "olx") c.push(`<span class="chip">${l.delivery ? "delivery" : "pickup only"}</span>`);
   else c.push(l.delivery ? `<span class="chip g" title="Buy with Przesyłka OLX: you pay through OLX and get buyer protection">✓ Buy on OLX</span>`
     : `<span class="chip a" title="No OLX buy option: pickup in person or pay the seller directly (no buyer protection)">no OLX buy option</span>`);
-  if (l.site === "al") c.push(`<span class="chip">Allegro Lokalnie</span>`);
+  if (l.site && l.site !== "olx") c.push(`<span class="chip">${esc(SITE[l.site] || l.site)}</span>`);
   if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
   if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
   if (l.title_only) c.push(`<span class="chip a">from title only</span>`);
@@ -579,7 +581,7 @@ function viewDeals() {
   let rows = L().filter(l => (l.deal || l.possible || liveState(l)) && !bought(l));   // bought ones live in My flips
   if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
   if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
-  if (ui.onlyBuy) rows = rows.filter(l => l.delivery && l.site !== "al");
+  if (ui.onlyBuy) rows = rows.filter(l => l.delivery && (l.site || "olx") === "olx");
   if (ui.site) rows = rows.filter(l => (l.site || "olx") === ui.site);
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
@@ -722,10 +724,10 @@ function viewAnalyze() {
   const lp = D.last_page, wait = pendingAnalyze();
   const steps = `<ol class="howto">
       <li><b>Once:</b> drag the yellow button below onto your bookmarks bar (no bar? press <b>Ctrl+Shift+B</b>).</li>
-      <li>Open a search on <b>OLX</b> or <b>Allegro Lokalnie</b> (sort by newest), or open a single listing.</li>
+      <li>Open a search (sort by newest) or a single listing on <b>OLX, Allegro Lokalnie, Vinted, Facebook, Sprzedajemy or Allegro</b> — the Searches tab has one-click links.</li>
       <li>Click the bookmark. This dashboard opens and your bot values every listing on that page — about 1–2 minutes. Deals also arrive by e-mail.</li></ol>
     <p style="margin:16px 0 6px"><a class="bm" href="${esc(bookmarkletHref())}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, then click it on an OLX page.')" title="Drag me to your bookmarks bar">📊 Analyze deals</a></p>
-    <p class="small muted">The bookmark reads only the page you have open and makes no requests to OLX or Allegro. Tip: analyzing a single listing reads its full description, which gives a sharper valuation than a search page.</p>`;
+    <p class="small muted">The bookmark reads only the page you have open and makes no requests to the marketplace. Tip: analyzing a single listing reads its full description, which gives a sharper valuation than a search page.</p>`;
   let result = "";
   if (wait.length) {
     result = `<section class="panel" style="margin-bottom:12px"><div class="working"><div class="spin"></div><div><b>${esc(wait[wait.length - 1].label)}</b>
@@ -747,7 +749,7 @@ function viewAnalyze() {
       ${rest.length ? `<section class="sec" style="margin-top:18px"><h3>Everything else on that page</h3><div class="tablewrap"><table class="t"><thead><tr><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th></tr></thead><tbody>${rest.map(miniRow).join("")}</tbody></table></div></section>` : ""}
       ${skipped.length ? `<p class="small muted" style="margin-top:10px">Not valued: ${skipped.slice(0, 12).map(x => `${esc(x.title)} (${esc({pending: "waiting — daily AI budget used up", skipped: "skipped", error: "AI error"}[x.reason] || x.reason)})`).join("; ")}${skipped.length > 12 ? "…" : ""}</p>` : ""}`;
   }
-  return `<div class="head"><div><h2>Analyze a page</h2><p>OLX blocks programs from reading its site, so the bot can't search by itself. Instead, one click on any OLX or Allegro Lokalnie page you open hands those listings to your bot.</p></div></div>
+  return `<div class="head"><div><h2>Analyze a page</h2><p>Marketplaces block programs from reading their sites, so the bot can't search by itself. Instead, one click on a page you open — OLX, Allegro Lokalnie, Vinted, Facebook Marketplace or a sale group, Sprzedajemy, Allegro — hands those listings to your bot.</p></div></div>
     ${result}
     <section class="panel" style="margin-top:${result ? 18 : 0}px"><h3>${lp ? "How to use it" : "Set it up — takes 20 seconds"}</h3>${steps}</section>`;
 }
@@ -789,17 +791,25 @@ const alSearchUrl = w => {
   if (w.max) q.set("price_to", Math.round(w.max));
   return `https://allegrolokalnie.pl/oferty/q/${encodeURIComponent(w.query.trim())}?${q}`;
 };
+const withPrice = (q, w, from, to) => { if (w.min) q.set(from, Math.round(w.min)); if (w.max) q.set(to, Math.round(w.max)); return q; };
+const SEARCH_LINKS = [
+  ["OLX", olxSearchUrl],
+  ["Lokalnie", alSearchUrl],
+  ["Vinted", w => `https://www.vinted.pl/catalog?${withPrice(new URLSearchParams({search_text: w.query.trim(), order: "newest_first", currency: "PLN"}), w, "price_from", "price_to")}`],
+  ["Facebook", w => `https://www.facebook.com/marketplace/search/?${withPrice(new URLSearchParams({query: w.query.trim(), sortBy: "creation_time_descend"}), w, "minPrice", "maxPrice")}`],
+  ["Sprzedajemy", w => `https://sprzedajemy.pl/szukaj?${withPrice(new URLSearchParams({"inp_text[v]": w.query.trim(), sort: "inp_srt_date_d"}), w, "inp_price[from]", "inp_price[to]")}`],
+  ["Allegro", w => `https://allegro.pl/listing?${withPrice(new URLSearchParams({string: w.query.trim(), order: "n", stan: "używane"}), w, "price_from", "price_to")}`],
+];
 function viewGroups() {
   const ws = D.watches.slice().sort((a, b) => (b.last_run || "").localeCompare(a.last_run || "") || a.name.localeCompare(b.name));
-  return `<div class="head"><div><h2>Searches</h2><p>Click a site to open the search (newest first, with the price range), then click your <b>Analyze deals</b> bookmark on that page.</p></div>
+  return `<div class="head"><div><h2>Searches</h2><p>Click a marketplace to open the search (newest first, with the price range), then click your <b>Analyze deals</b> bookmark on that page. For Facebook sale groups, open the group and click the bookmark there.</p></div>
       <button class="btn primary" data-act="watch-add">Add search</button></div>
     <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r hide-m">Price range</th><th>Last analyzed</th><th class="r hide-m">Valued</th><th class="r hide-m">Deals / 7 d</th><th>Open</th><th></th></tr></thead><tbody>
     ${ws.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
       <td class="r num hide-m">${w.min || w.max ? `${zl(w.min || 0)} – ${w.max ? zl(w.max) : "∞"}` : "any"}</td>
       <td class="small">${w.last_run ? ago(w.last_run) : `<span class="muted">never</span>`}</td>
       <td class="r num hide-m">${w.listings || 0}</td><td class="r num hide-m">${w.deals_7d}</td>
-      <td style="white-space:nowrap"><a class="btn primary" href="${esc(olxSearchUrl(w))}" target="_blank" rel="noopener">OLX</a>
-        <a class="btn" href="${esc(alSearchUrl(w))}" target="_blank" rel="noopener">Allegro Lokalnie</a></td>
+      <td><div class="sites">${SEARCH_LINKS.map(([name, fn], i) => `<a class="btn${i ? "" : " primary"}" href="${esc(fn(w))}" target="_blank" rel="noopener">${name}</a>`).join("")}</div></td>
       <td class="r"><button class="btn ghost" data-wedit="${w.id}">Edit</button></td></tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -911,7 +921,7 @@ function openListing(id) {
     <div class="sec"><h4>Condition & risks</h4>
       ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}${list("Defects", l.defects)}${list("Watch out", l.flags)}${list("Unclear", l.missing)}
       ${l.photo_notes ? `<p><b>Photos:</b> ${esc(l.photo_notes)}</p>` : ""}${list("Ask the seller", l.tips)}
-      <p class="small muted">Scam risk ${esc(l.scam_risk || "?")} · ${l.business ? "business" : "private"} seller${l.seller_since ? ", on OLX since " + esc(l.seller_since) : ""} · ${esc(l.city || "")}${l.region ? ", " + esc(l.region) : ""}${l.km != null ? ` (${l.km} km)` : ""}${l.site === "al" ? (l.delivery ? " · delivery" : " · pickup only") : l.delivery ? " · <b>can be bought on OLX</b> (Przesyłka OLX, buyer protection)" : " · <b>no OLX buy option</b>: pickup or pay the seller directly, no buyer protection"}${l.bought_olx ? " · <span class='neg'>someone bought it via OLX Delivery</span>" : ""}</p></div>
+      <p class="small muted">Scam risk ${esc(l.scam_risk || "?")} · ${l.business ? "business" : "private"} seller${l.seller_since ? ", on OLX since " + esc(l.seller_since) : ""} · ${esc(l.city || "")}${l.region ? ", " + esc(l.region) : ""}${l.km != null ? ` (${l.km} km)` : ""}${l.site && l.site !== "olx" ? (l.delivery ? " · delivery" : " · pickup only") : l.delivery ? " · <b>can be bought on OLX</b> (Przesyłka OLX, buyer protection)" : " · <b>no OLX buy option</b>: pickup or pay the seller directly, no buyer protection"}${l.bought_olx ? " · <span class='neg'>someone bought it via OLX Delivery</span>" : ""}</p></div>
     ${l.description ? `<div class="sec"><h4>Seller's description</h4><p class="small" style="white-space:pre-wrap">${esc(l.description)}</p></div>` : ""}`;
   $("#drawerWrap").classList.remove("hidden");
   $("#drawer").querySelector("[data-close]").focus();
