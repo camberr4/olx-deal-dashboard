@@ -133,8 +133,11 @@ input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}
 .right .actions>:first-child{grid-column:1/-1}
 .prices{font-size:13px;color:var(--muted);line-height:1.45}
 .prices b{color:var(--ink);font-size:15px}
-.sites{display:flex;flex-wrap:wrap;gap:5px;min-width:240px}
-.sites .btn{padding:4px 10px;font-size:13px;border-radius:999px}
+.sites{display:flex;flex-wrap:wrap;gap:12px;min-width:260px}
+.sites .site{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.sites .btn{padding:5px 12px;font-size:13px;border-radius:999px}
+.sites .site span{font-size:12px;color:var(--muted);padding-left:4px}
+.sites .site span.stale{color:var(--amber)}
 .section-title{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px}
 .section-title h3{margin:0}
 .section-title p{margin:0;color:var(--muted);font-size:13.5px}
@@ -297,7 +300,7 @@ const ago = iso => { if (!iso) return "–"; const m = (Date.now() - new Date(is
 const dayFmt = d => d ? new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString("pl-PL") : "–";
 const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const COND = {new:"new", like_new:"like new", good:"good", fair:"fair", poor:"poor", for_parts:"for parts"};
-const SITE = {olx: "OLX", al: "Allegro Lokalnie", vt: "Vinted", fb: "Facebook", sp: "Sprzedajemy", ap: "Allegro"};
+const SITE = {olx: "OLX", al: "Allegro Lokalnie"};
 const siteName = l => SITE[l.site] || "OLX";
 const store = {
   get(k, d) { try { const v = localStorage.getItem("db_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -592,7 +595,7 @@ function viewDeals() {
   rows = rows.filter(l => l.deal);
   const h = D.health;
   return `<div class="head"><div><h2>Worth buying</h2>
-      <p>Listings priced below what you could resell them for, best first.</p></div></div>
+      <p>Only the best: at least <b>${zl(D.settings.profit)}</b> profit if you resell. Best first.</p></div></div>
     <div class="filters">
       <input type="search" id="fq" placeholder="Search titles, items, cities" value="${esc(ui.q)}" aria-label="Search">
       <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
@@ -724,7 +727,7 @@ function viewAnalyze() {
   const lp = D.last_page, wait = pendingAnalyze();
   const steps = `<ol class="howto">
       <li><b>Once:</b> drag the yellow button below onto your bookmarks bar (no bar? press <b>Ctrl+Shift+B</b>).</li>
-      <li>Open a search (sort by newest) or a single listing on <b>OLX, Allegro Lokalnie, Vinted, Facebook, Sprzedajemy or Allegro</b> — the Searches tab has one-click links.</li>
+      <li>Open a search (sort by newest) or a single listing on <b>OLX</b> or <b>Allegro Lokalnie</b> — the Searches tab has one-click links.</li>
       <li>Click the bookmark. This dashboard opens and your bot values every listing on that page — about 1–2 minutes. Deals also arrive by e-mail.</li></ol>
     <p style="margin:16px 0 6px"><a class="bm" href="${esc(bookmarkletHref())}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, then click it on an OLX page.')" title="Drag me to your bookmarks bar">📊 Analyze deals</a></p>
     <p class="small muted">The bookmark reads only the page you have open and makes no requests to the marketplace. Tip: analyzing a single listing reads its full description, which gives a sharper valuation than a search page.</p>`;
@@ -749,7 +752,7 @@ function viewAnalyze() {
       ${rest.length ? `<section class="sec" style="margin-top:18px"><h3>Everything else on that page</h3><div class="tablewrap"><table class="t"><thead><tr><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th></tr></thead><tbody>${rest.map(miniRow).join("")}</tbody></table></div></section>` : ""}
       ${skipped.length ? `<p class="small muted" style="margin-top:10px">Not valued: ${skipped.slice(0, 12).map(x => `${esc(x.title)} (${esc({pending: "waiting — daily AI budget used up", skipped: "skipped", error: "AI error"}[x.reason] || x.reason)})`).join("; ")}${skipped.length > 12 ? "…" : ""}</p>` : ""}`;
   }
-  return `<div class="head"><div><h2>Analyze a page</h2><p>Marketplaces block programs from reading their sites, so the bot can't search by itself. Instead, one click on a page you open — OLX, Allegro Lokalnie, Vinted, Facebook Marketplace or a sale group, Sprzedajemy, Allegro — hands those listings to your bot.</p></div></div>
+  return `<div class="head"><div><h2>Analyze a page</h2><p>Marketplaces block programs from reading their sites, so the bot can't search by itself. Instead, one click on an OLX or Allegro Lokalnie page you open hands those listings to your bot.</p></div></div>
     ${result}
     <section class="panel" style="margin-top:${result ? 18 : 0}px"><h3>${lp ? "How to use it" : "Set it up — takes 20 seconds"}</h3>${steps}</section>`;
 }
@@ -793,23 +796,20 @@ const alSearchUrl = w => {
 };
 const withPrice = (q, w, from, to) => { if (w.min) q.set(from, Math.round(w.min)); if (w.max) q.set(to, Math.round(w.max)); return q; };
 const SEARCH_LINKS = [
-  ["OLX", olxSearchUrl],
-  ["Lokalnie", alSearchUrl],
-  ["Vinted", w => `https://www.vinted.pl/catalog?${withPrice(new URLSearchParams({search_text: w.query.trim(), order: "newest_first", currency: "PLN"}), w, "price_from", "price_to")}`],
-  ["Facebook", w => `https://www.facebook.com/marketplace/search/?${withPrice(new URLSearchParams({query: w.query.trim(), sortBy: "creation_time_descend"}), w, "minPrice", "maxPrice")}`],
-  ["Sprzedajemy", w => `https://sprzedajemy.pl/szukaj?${withPrice(new URLSearchParams({"inp_text[v]": w.query.trim(), sort: "inp_srt_date_d"}), w, "inp_price[from]", "inp_price[to]")}`],
-  ["Allegro", w => `https://allegro.pl/listing?${withPrice(new URLSearchParams({string: w.query.trim(), order: "n", stan: "używane"}), w, "price_from", "price_to")}`],
+  ["OLX", olxSearchUrl, "olx"],
+  ["Allegro Lokalnie", alSearchUrl, "al"],
 ];
 function viewGroups() {
   const ws = D.watches.slice().sort((a, b) => (b.last_run || "").localeCompare(a.last_run || "") || a.name.localeCompare(b.name));
-  return `<div class="head"><div><h2>Searches</h2><p>Click a marketplace to open the search (newest first, with the price range), then click your <b>Analyze deals</b> bookmark on that page. For Facebook sale groups, open the group and click the bookmark there.</p></div>
+  return `<div class="head"><div><h2>Searches</h2><p>Click a marketplace to open the search (newest first, with the price range), then click your <b>Analyze deals</b> bookmark on that page.</p></div>
       <button class="btn primary" data-act="watch-add">Add search</button></div>
-    <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r hide-m">Price range</th><th>Last analyzed</th><th class="r hide-m">Valued</th><th class="r hide-m">Deals / 7 d</th><th>Open</th><th></th></tr></thead><tbody>
+    <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r hide-m">Price range</th><th class="r hide-m">Valued</th><th class="r hide-m">Deals / 7 d</th><th>Open · last analyzed</th><th></th></tr></thead><tbody>
     ${ws.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
       <td class="r num hide-m">${w.min || w.max ? `${zl(w.min || 0)} – ${w.max ? zl(w.max) : "∞"}` : "any"}</td>
-      <td class="small">${w.last_run ? ago(w.last_run) : `<span class="muted">never</span>`}</td>
       <td class="r num hide-m">${w.listings || 0}</td><td class="r num hide-m">${w.deals_7d}</td>
-      <td><div class="sites">${SEARCH_LINKS.map(([name, fn], i) => `<a class="btn${i ? "" : " primary"}" href="${esc(fn(w))}" target="_blank" rel="noopener">${name}</a>`).join("")}</div></td>
+      <td><div class="sites">${SEARCH_LINKS.map(([name, fn, key], i) => { const t = (w.last_sites || {})[key];
+        return `<div class="site"><a class="btn${i ? "" : " primary"}" href="${esc(fn(w))}" target="_blank" rel="noopener">${name}</a>
+          <span class="${t && Date.now() - new Date(t) > 864e5 ? "stale" : ""}" title="${t ? "Last analyzed " + new Date(t).toLocaleString("pl-PL") : "Never analyzed on " + name}">${t ? ago(t) : "never"}</span></div>`; }).join("")}</div></td>
       <td class="r"><button class="btn ghost" data-wedit="${w.id}">Edit</button></td></tr>`).join("")}
     </tbody></table></div>`;
 }
