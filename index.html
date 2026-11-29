@@ -82,6 +82,9 @@ label.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:va
 .chip.g{background:var(--green-soft);color:var(--green);border-color:transparent}
 .chip.r{background:var(--risk-soft);color:var(--risk);border-color:transparent}
 .chip.a{background:var(--amber-soft);color:var(--amber);border-color:transparent}
+.chip.live{display:inline-flex;align-items:center;gap:6px;background:#E3ECFB;color:#1D4ED8;border-color:transparent;font-weight:600}
+.chip.live .spin{width:10px;height:10px;border-color:#9DB6EE;border-top-color:#1D4ED8}
+.chip.big{font-size:13px;padding:3px 9px}
 .right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:200px}
 .prices{font-size:13px;color:var(--muted);text-align:right;line-height:1.4}
 .prices b{color:var(--ink);font-size:15px}
@@ -354,7 +357,15 @@ function reconcile() {
     if (r) done.push([p, r]); else if (Date.now() - p.at < 30 * 60000) keep.push(p);
   }
   pending = keep; store.set("pending", pending);
-  for (const [p, r] of done) toast(r.ok ? `${p.label}: done` : `${p.label}: ${r.message}`, !r.ok);
+  for (const [p, r] of done) {
+    if (p.cmd.type === "analyze" && r.ok) for (const it of p.cmd.items || []) if (it.desc) {
+      const l = L().find(x => sameListing(x, it)); if (l) { checked[l.id] = Date.now(); delete opened[l.id]; }
+    }
+    toast(r.ok ? `${p.label}: done` : `${p.label}: ${r.message}`, !r.ok);
+  }
+  for (const k of Object.keys(checked)) if (Date.now() - checked[k] > 45 * 60000) delete checked[k];
+  for (const k of Object.keys(opened)) if (Date.now() - opened[k] > 20 * 60000) delete opened[k];
+  store.set("checked", checked); store.set("opened", opened);
 }
 function syncUi() {
   const el = $("#sync");
@@ -365,6 +376,24 @@ function syncUi() {
 // pending changes shown immediately
 function pendingFeedback(id) { let k = null; for (const p of pending) if (p.cmd.type === "feedback" && p.cmd.listing_id === id) k = p.cmd.kind; return k; }
 function pendingBought(id) { return pending.some(p => p.cmd.type === "buy" && p.cmd.listing_id === id); }
+// live status of a full "details" check: opened → checking → result
+const pathOf = u => { try { return new URL(u).pathname.toLowerCase().replace(/\/$/, ""); } catch { return ""; } };
+const sameListing = (l, it) => (l.site !== "al" && it.id != null && String(it.id) === String(l.id)) || pathOf(it.url) === pathOf(l.url);
+let opened = store.get("opened", {}), checked = store.get("checked", {});
+function liveState(l) {
+  if (pending.some(p => p.cmd.type === "analyze" && (p.cmd.items || []).some(it => it.desc && sameListing(l, it)))) return "checking";
+  const c = checked[l.id]; if (c && Date.now() - c < 45 * 60000) return "done";
+  const o = opened[l.id]; if (o && Date.now() - o < 20 * 60000 && l.title_only) return "opened";
+  return null;
+}
+function liveChip(l) {
+  const st = liveState(l);
+  if (st === "checking") return `<span class="chip live big"><span class="spin"></span>Checking description & photos…</span>`;
+  if (st === "opened") return `<span class="chip a big">Opened · click your bookmark on that page</span>`;
+  if (st === "done") return l.deal ? `<span class="chip g big">✓ Full check done: confirmed</span>`
+    : `<span class="chip r big">✗ Full check done: not a deal${(l.reasons || []).length ? " — " + esc(l.reasons.filter(r => !/title only/.test(r))[0] || "") : ""}</span>`;
+  return "";
+}
 
 let toastT;
 function toast(msg, err = false) {
@@ -376,6 +405,8 @@ function toast(msg, err = false) {
 let pollT;
 function schedulePoll(ms) { clearTimeout(pollT); pollT = setTimeout(load, ms); }
 async function load(first = false) {
+  // other dashboard tabs (e.g. the one the bookmark opened) share these through localStorage
+  pending = store.get("pending", pending); opened = store.get("opened", opened); checked = store.get("checked", checked);
   try {
     D = await fetchData();
     reconcile(); syncUi();
@@ -386,7 +417,7 @@ async function load(first = false) {
     if (first || !D) { showConnect(e.message); return; }
     toast(e.message, true);
   }
-  schedulePoll(pending.length ? 20000 : 120000);
+  schedulePoll(pending.length ? 15000 : Object.keys(opened).length ? 20000 : 120000);
 }
 function showConnect(err) {
   $("#app").classList.add("hidden"); $("#connect").classList.remove("hidden");
@@ -431,6 +462,7 @@ function renderHeader() {
 function insideLine(l) { return (l.components || []).map(c => `<span>${c.qty > 1 ? c.qty + "× " : ""}${esc(c.name)}</span>`).join(""); }
 function chipsFor(l) {
   const c = [];
+  const live = liveChip(l); if (live) c.push(live);
   if (l.watch) c.push(`<span class="chip">${esc(l.watch)}</span>`);
   c.push(`<span class="chip">${esc(l.city || "?")}${l.km != null ? ` · ${l.km} km` : ""}</span>`);
   c.push(`<span class="chip">posted ${ago(l.created)}</span>`);
@@ -481,7 +513,7 @@ function watchOptions(sel) {
   return `<option value="">All searches</option>` + D.watches.map(w => `<option value="${w.id}" ${String(sel) === String(w.id) ? "selected" : ""}>${esc(w.name)}</option>`).join("");
 }
 function viewDeals() {
-  let rows = L().filter(l => (l.deal || l.possible) && !bought(l));   // bought ones live in My flips
+  let rows = L().filter(l => (l.deal || l.possible || liveState(l)) && !bought(l));   // bought ones live in My flips
   if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
   if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
   if (ui.onlyBuy) rows = rows.filter(l => l.delivery);
@@ -489,7 +521,8 @@ function viewDeals() {
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
   const key = {profit: l => -(l.profit ?? 0), newest: l => -new Date(l.first_seen), margin: l => -(l.margin ?? 0), close: l => l.km ?? 1e9}[ui.sort];
   rows.sort((a, b) => key(a) - key(b));
-  const leads = rows.filter(l => !l.deal);
+  const leads = rows.filter(l => !l.deal && (l.possible || ["checking", "opened"].includes(liveState(l))));
+  const dropped = rows.filter(l => !l.deal && !l.possible && liveState(l) === "done");
   rows = rows.filter(l => l.deal);
   const h = D.health;
   return `<div class="head"><div><h2>Worth buying</h2>
@@ -507,7 +540,10 @@ function viewDeals() {
     ${leads.length ? `<section class="sec" style="margin:0 0 22px"><h3 style="margin-bottom:2px">Leads to check · ${leads.length}</h3>
       <p class="small muted" style="margin:0 0 10px">Priced well going by the title alone. Click <b>Check details</b>, then your <b>Analyze deals</b> bookmark on that page: the bot reads the description and photos and confirms or drops it.</p>
       <div class="deals">${leads.map(dealRow).join("")}</div></section>` : ""}
-    ${rows.length ? `${leads.length ? `<h3>Checked deals · ${rows.length}</h3>` : ""}<div class="deals">${rows.map(dealRow).join("")}</div>` :
+    ${dropped.length ? `<section class="sec" style="margin:0 0 22px"><h3 style="margin-bottom:2px">Just checked — not worth it · ${dropped.length}</h3>
+      <p class="small muted" style="margin:0 0 10px">The full check (description and photos) dropped these. They disappear from here in a while.</p>
+      <div class="deals">${dropped.map(dealRow).join("")}</div></section>` : ""}
+    ${rows.length ? `${leads.length || dropped.length ? `<h3>Checked deals · ${rows.length}</h3>` : ""}<div class="deals">${rows.map(dealRow).join("")}</div>` :
       leads.length ? "" : `<div class="empty"><b>No deals right now</b>${!D.auto_scan ? `Open a search on OLX or Allegro Lokalnie and click your <b style="display:inline;font:inherit">Analyze deals</b> bookmark. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button>` :
         D.totals.observations < 200 ? "The bot is still learning prices — the first deals usually show up within a day." :
         `It checks ${D.watches.filter(w => w.enabled).length} searches every ${D.interval_min} minutes and e-mails you when something good appears.`}${h.waiting ? `<br>${h.waiting} listings are waiting for analysis.` : ""}</div>`}`;
@@ -667,7 +703,7 @@ async function handleImport() {
   tab = "analyze"; history.replaceState(null, "", "#tab=analyze"); render();
   const n = Math.min(80, p.items.length), where = SITE[p.site];
   const go = () => send({type: "analyze", site: p.site, query: String(p.query || "").slice(0, 80), page_url: String(p.page_url || "").slice(0, 300),
-    items: p.items.slice(0, 80)}, `Valuing ${n} listing${n > 1 ? "s" : ""} from ${where}`);
+    items: p.items.slice(0, 80)}, n === 1 && p.items[0].desc ? `Full check: ${String(p.items[0].title).slice(0, 50)}` : `Valuing ${n} listings from ${where}`);
   if (p.k && p.k === store.get("bmkey", null)) { await go(); return; }
   dialog("Analyze these listings?", `<p>${n} listing${n > 1 ? "s" : ""} from ${esc(where)}${p.query ? ` (“${esc(p.query)}”)` : ""}.</p>
     <p class="small muted">This didn't come from the bookmark made on this device, so please confirm. To skip this question next time, drag the button on the “Analyze a page” tab to your bookmarks bar again.</p>`, "Analyze", go);
@@ -902,7 +938,8 @@ function csvCosts(year) {
 /* ───────────── events ───────────── */
 document.addEventListener("click", async ev => {
   const chk = ev.target.closest("[data-check]");
-  if (chk) { toast("Opened in a new tab. Click your “Analyze deals” bookmark on that page for the full check."); return; }
+  if (chk) { opened[chk.dataset.check] = Date.now(); store.set("opened", opened); render();
+    toast("Opened in a new tab. Click your “Analyze deals” bookmark on that page for the full check."); return; }
   const t = ev.target.closest("button, [data-open], [data-close]");
   if (!t) return;
   const d = t.dataset;
@@ -965,6 +1002,11 @@ function route() {
   if (h.get("listing")) openListing(+h.get("listing"));
   if (h.get("buy")) { const id = +h.get("buy"); if (byId(id)) { openListing(id); buyDialog(id); } }
 }
+window.addEventListener("storage", ev => {
+  if (!D || !ev.key || !/^db_(pending|opened|checked)$/.test(ev.key)) return;
+  pending = store.get("pending", []); opened = store.get("opened", {}); checked = store.get("checked", {});
+  syncUi(); render(); if (pending.length) schedulePoll(15000);
+});
 window.addEventListener("hashchange", () => { if (takeImport()) { if (D) handleImport(); return; } if (D) route(); });
 
 /* ───────────── start ───────────── */
