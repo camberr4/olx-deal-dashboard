@@ -657,7 +657,17 @@ async function handleImport() {
     <p class="small muted">This didn't come from the bookmark made on this device, so please confirm. To skip this question next time, drag the button on the “Analyze a page” tab to your bookmarks bar again.</p>`, "Analyze", go);
 }
 
+function viewGroups() {
+  const ws = D.watches.filter(w => w.listings > 0).sort((a, b) => b.listings - a.listings);
+  return `<div class="head"><div><h2>Searches</h2><p>One group per thing you analyze. A page you analyze joins the group with the same search words, or starts a new one. Prices are learned per item, so every page makes the next valuation better.</p></div></div>
+    ${ws.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r">Listings valued</th><th class="r">New / 24 h</th><th class="r">Deals / 7 d</th><th></th></tr></thead><tbody>
+    ${ws.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
+      <td class="r num">${w.listings}</td><td class="r num">${w.new_24h}</td><td class="r num">${w.deals_7d}</td>
+      <td class="r"><button class="btn ghost" data-wedit="${w.id}">Rename</button></td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="empty"><b>No searches yet</b>They appear here after you analyze your first page. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button></div>`}`;
+}
 function viewSearches() {
+  if (!D.auto_scan) return viewGroups();
   return `<div class="head"><div><h2>Searches</h2><p>${D.auto_scan ? `What the bot checks every ${D.interval_min} minutes. A price range keeps out cheap accessories and saves AI cost.` :
       "Groups for what you analyze. A page you analyze joins the search with the same words, or starts a new one. Prices are learned per item, so every page you analyze makes the next valuation better."}</p></div>
       <button class="btn primary" data-act="watch-add">Add search</button></div>
@@ -815,6 +825,12 @@ function editDialog(table, id) {
   dialog("Edit", spec, "Save", fd => send({type: "update", table, id, fields: fd}, "Edit"), delObj);
 }
 function watchDialog(w) {
+  if (w && !D.auto_scan) {
+    dialog("Rename search", inp("name", "Name", w.name, "text", "required"), "Save",
+      fd => send({type: "watch_update", id: w.id, name: fd.name}, "Rename"),
+      Object.assign(new String(`<button class="btn ghost" value="delete" formnovalidate style="margin-right:auto;color:var(--risk)">Remove</button>`), {onDelete: () => confirm(`Remove “${w.name}”? Learned prices are kept.`) && send({type: "watch_remove", id: w.id}, "Remove search")}));
+    return;
+  }
   dialog(w ? "Edit search" : "Add a search",
     inp("query", "Search for (as you'd type on OLX)", w ? w.query : "", "text", "required placeholder='nintendo switch lite'") +
     inp("name", "Name (optional)", w ? w.name : "") +
