@@ -116,7 +116,7 @@ function dealBotGrab(DASH, KEY) {
       const ld = ldProduct();
       items.push({
         url: abs(location.pathname), title: txt(document.querySelector("h1")),
-        price: txt(q("total-combined-price")) || txt(q("item-price")), delivery: true,
+        price: txt(q("item-price")), delivery: true,
         condition: txt(q("item-attributes-status")).replace(/^Stan\s*/i, ""), posted: txt(q("item-attributes-upload_date")),
         params: [q("item-attributes-video_game_platform"), q("item-shipping-banner-price")].map(txt).filter(Boolean).join("; ").replace(/\n/g, " "),
         desc: ((ld && ld.description) || "").slice(0, 3800), last_seen: txt(q("seller-last-logged-in")),
@@ -134,7 +134,7 @@ function dealBotGrab(DASH, KEY) {
         const box = link.closest("[class*=feed-grid__item], [class*=grid-item]") || link.parentElement.parentElement;
         items.push({
           url: abs(link.getAttribute("href")), title: alt.split(", Marka:")[0] || txt(q2("description-title")),
-          price: txt(box && box.querySelector('[data-testid="total-combined-price"]')) || txt(q2("price-text")),
+          price: txt(q2("price-text")),                       // the seller's price; the bot adds Vinted's fee and shipping
           condition: txt(q2("description-subtitle")), delivery: true, photos: pics(box || document, img, 1).slice(0, 1),
         });
       }
