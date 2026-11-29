@@ -475,6 +475,8 @@ function chipsFor(l) {
   if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
   if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
   if (l.title_only) c.push(`<span class="chip a">from title only</span>`);
+  if (l.refreshed) c.push(`<span class="chip" title="The seller refreshed it: it has been listed for a while without selling">refreshed · sitting unsold</span>`);
+  if (l.seller_since && Date.now() - new Date(l.seller_since + "-01") < 60 * 864e5) c.push(`<span class="chip r" title="Seller account is only weeks old">new seller account</span>`);
   if (l.profit_haggle != null && l.negotiable) c.push(`<span class="chip">${signed(l.profit_haggle)} if you get 10% off</span>`);
   if (l.scam_risk && l.scam_risk !== "low") c.push(`<span class="chip r">scam risk ${l.scam_risk}</span>`);
   if (bought(l)) c.push(`<span class="chip g">in your stock</span>`);
@@ -500,7 +502,8 @@ function dealRow(l) {
     </div>
     <div class="right">
       ${tagHtml(l)}
-      <div class="prices">asking <b class="num">${zl(l.price)}</b>${l.negotiable ? " · negotiable" : ""}<br>worth ${zl(l.value)} · resell ~${zl(l.resale)}</div>
+      <div class="prices">asking <b class="num">${zl(l.price)}</b>${l.negotiable ? " · negotiable" : ""}<br>worth ${zl(l.value)} · resell ~${zl(l.resale)}
+        ${l.max_buy ? `<br><span title="The most you can pay and still make your minimum profit and margin">pay max <b class="num">${zl(l.max_buy)}</b>${l.offer && l.offer < l.price ? ` · offer <b class="num">${zl(l.offer)}</b>` : ""}</span>` : ""}</div>
       <div class="actions">
         ${l.title_only ? `<a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener" data-check="${l.id}">Check details</a>`
           : `<a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>`}
@@ -767,6 +770,9 @@ function viewSettings() {
       <h3 style="margin-top:8px">Costs & resale</h3>
       <div class="row2">${f("shipping", "Buying costs (zł)", "Shipping + buyer protection per purchase.", "min=0 step=1")}${f("sell_fee", "Selling fee (%)", "0 on OLX, ~10 on Allegro.", "min=0 step=0.5")}</div>
       ${f("quick_sale", "Resale factor", "Resell price = typical price × this (0.93 sells within days).", "min=0.5 max=1.2 step=0.01")}
+      <h3 style="margin-top:8px">Pickup (listings without buy-with-delivery)</h3>
+      <label class="field"><span>Your region</span><select name="home_region"><option value="">–</option>${["dolnośląskie","kujawsko-pomorskie","lubelskie","lubuskie","łódzkie","małopolskie","mazowieckie","opolskie","podkarpackie","podlaskie","pomorskie","śląskie","świętokrzyskie","warmińsko-mazurskie","wielkopolskie","zachodniopomorskie"].map(r => `<option ${s.home_region === r ? "selected" : ""}>${r}</option>`).join("")}</select><span class="small">Used to price pickups near you vs far away.</span></label>
+      <div class="row2">${f("pickup_near", "Pickup in your region (zł)", "Fuel and time.", "min=0 step=5")}${f("pickup_far", "Pickup elsewhere (zł)", "Long trip or arranging shipping with a stranger.", "min=0 step=5")}</div>
       <h3 style="margin-top:8px">E-mail</h3>
       <label class="chk" style="padding:0"><input type="checkbox" name="deal_emails" ${s.deal_emails ? "checked" : ""}> E-mail me each new deal</label><br>
       <label class="chk" style="padding:0;margin-top:6px"><input type="checkbox" name="digest" ${s.digest ? "checked" : ""}> Evening summary at</label>
@@ -830,6 +836,9 @@ function openListing(id) {
       ${fbButtons(l)}
       <button class="btn ${fb(l) === "wrong" ? "on-bad" : ""}" data-fb="wrong" data-id="${l.id}" title="The valuation is wrong — don't learn from this listing">Valuation is wrong</button>
     </div>
+    ${l.max_buy || l.get_note ? `<div class="sec"><h4>How to buy it</h4>
+      ${l.max_buy ? `<p>Pay at most <b>${zl(l.max_buy)}</b> to keep your minimum profit${l.offer ? `. ${l.offer < l.price ? `Open with <b>${zl(l.offer)}</b>${l.negotiable ? " — it's marked negotiable" : ""}` : "The asking price is already below that"}` : ""}.</p>` : `<p>At this price there's no profit to be made, whatever you offer.</p>`}
+      <p class="small muted">Getting it to you: ${esc(l.get_note || "–")} (${zl(l.get_cost)}).${l.supply ? ` Market: ${l.supply} listing${l.supply > 1 ? "s" : ""} of this model seen in the last 7 days${l.supply >= 25 ? " — lots of competition, resale estimate lowered a bit" : ""}.` : ""}${l.sell_days ? ` Similar ones sell in ~${l.sell_days} days.` : ""}</p></div>` : ""}
     <div class="sec"><h4>What's included and what it's worth</h4>
       <table class="t"><tbody>${comps}</tbody></table>
       <p class="small muted" style="margin-top:6px">You pay ${zl(l.buy_cost)} incl. shipping · resell for ~${zl(l.resale)} · profit ${signed(l.profit)} (${(l.margin ?? 0).toFixed(0)}%).</p></div>
@@ -994,7 +1003,8 @@ document.addEventListener("submit", ev => {
   if (ev.target.id !== "setForm") return;
   ev.preventDefault();
   const f = ev.target, values = {};
-  for (const k of ["profit", "margin", "strong", "shipping", "sell_fee", "quick_sale", "budget", "digest_hour"]) if (f[k].value !== "") values[k] = +f[k].value;
+  for (const k of ["profit", "margin", "strong", "shipping", "sell_fee", "quick_sale", "budget", "digest_hour", "pickup_near", "pickup_far"]) if (f[k].value !== "") values[k] = +f[k].value;
+  values.home_region = f.home_region.value;
   values.max_risk = f.max_risk.value; values.deal_emails = f.deal_emails.checked; values.digest = f.digest.checked;
   send({type: "settings", values}, "Settings");
 });

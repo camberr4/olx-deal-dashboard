@@ -36,6 +36,8 @@ function dealBotGrab(DASH, KEY) {
         desc: txt(tid("ad_description")).replace(/^Opis\s*/i, ""),
         location: loc.slice(0, 2).join(", "), posted: txt(tid("ad-posted-at")),
         seller: /firma|biznes/i.test(txt(tid("trader-title"))) ? "business" : "private",
+        seller_since: txt(tid("member-since")), rating: txt(tid("user-score-widget")) || txt(tid("score-widget-empty")),
+        last_seen: txt(tid("lastSeenBox")),
         photos: pics(tid("image-galery-container") || document, img, 4),
       });
     } else {                                                  // search results
