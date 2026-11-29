@@ -813,6 +813,7 @@ function openListing(id) {
       <div class="small muted">${esc(l.watch || "")} · seen ${ago(l.first_seen)}</div>
       <button class="btn ghost" data-close aria-label="Close">Close</button></div>
     <h2 style="margin-top:6px">${esc(l.title)}</h2>
+    ${liveChip(l) ? `<div style="margin:6px 0">${liveChip(l)}</div>` : ""}
     ${l.photos.length ? `<div class="gallery">${l.photos.map(p => `<img src="${esc(p)}" alt="" loading="lazy">`).join("")}</div>` : ""}
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
       <div><div class="small muted">Asking</div><div class="num" style="font:800 28px var(--display)">${zl(l.price)}</div>
