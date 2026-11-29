@@ -222,6 +222,14 @@ details summary{cursor:pointer}
 .mk a b{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:6px}
 .mk a span{font-size:12.5px;color:var(--muted)}
 .mk a.never span,.mk a.stale span{color:var(--amber)}
+.mk a .mkst{display:flex;flex-direction:column;gap:4px;color:var(--ink)}
+.mk a .mkst:empty{display:none}
+.mk a .mkline{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--blue);margin-top:4px}
+.mk a .mkline .spin{width:11px;height:11px;border-color:var(--line-2);border-top-color:var(--blue)}
+.mk a .pbar.thin{margin-top:0;height:4px}
+.mk a.busy{border-color:var(--blue);background:var(--blue-soft)}
+.mk a.justdone{border-color:var(--green)}
+.mk a.justdone .mkline{color:var(--green)}
 .bm{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:999px;background:var(--tag);color:var(--tag-ink);
   font:700 16px var(--body);text-decoration:none;cursor:grab;border:2px dashed var(--tag-ink);user-select:none}
 .bm:active{cursor:grabbing}
@@ -606,20 +614,62 @@ function doneHtml(b) {
     <div class="tally"><div><b>${b.total ?? "–"}</b><span class="small muted">listings</span></div><div><b>${b.deals}</b><span class="small muted">deals (+${zl(D.settings.profit)})</span></div><div><b>${b.leads}</b><span class="small muted">leads to check</span></div></div>`;
 }
 /* every scan you sent, one after another: running, queued, then the finished ones */
-function queueRows() {
+function pendingStatuses() {
   const wait = pendingAnalyze();
   const live = prog && Date.now() - new Date(prog.at) < 10 * 60000 ? prog : null;
   const inRun = id => !!(live && (live.cmds || []).includes(id));
   const runPi = progressInfo();
+  const anyRunning = wait.some(x => inRun(x.id)) || (live && live.stage !== "saving");
   let qpos = 0;
-  const rows = wait.map(p => {
-    if (inRun(p.id)) return {cls: "run", label: p.label, sent: p.at, status: runPi ? runPi.title : "Working…", pct: runPi ? runPi.pct : null};
+  return wait.map(p => {
+    if (inRun(p.id)) {
+      const pct = runPi ? Math.round(runPi.pct) : null, d = live.done || 0, t = live.total || 0;
+      const short = {started: "Starting", valuing: t ? `Valuing ${d}/${t}` : "Valuing", photos: `Photo check ${d}/${t}`, saving: "Saving"}[live.stage] || "Working";
+      return {p, cls: "run", label: p.label, sent: p.at, status: runPi ? runPi.title : "Working…", pct: runPi ? runPi.pct : null, short: short + (pct != null ? ` · ${pct}%` : "")};
+    }
     qpos++;
-    const anyRunning = wait.some(x => inRun(x.id)) || (live && live.stage !== "saving");
-    return {cls: "wait", label: p.label, sent: p.at,
+    return {p, cls: "wait", label: p.label, sent: p.at, pos: qpos,
       status: anyRunning ? `Queued · ${qpos === 1 ? "next" : "#" + qpos + " in line"} — starts when the current scan finishes`
-        : qpos === 1 ? "Waiting for GitHub to start your bot" : `Queued · #${qpos} in line`};
+        : qpos === 1 ? "Waiting for GitHub to start your bot" : `Queued · #${qpos} in line`,
+      short: anyRunning ? (qpos === 1 ? "Queued · next" : `Queued · #${qpos} in line`) : qpos === 1 ? "Sent · starting…" : `Queued · #${qpos} in line`};
   });
+}
+/* which saved search a scan belongs to (same rule as the bot: the page's search words, else the listing titles) */
+function watchForCmd(cmd) {
+  const q = String(cmd.query || "").toLowerCase().split(/\s+/).filter(Boolean).join(" ").slice(0, 80);
+  if (q.length >= 2) return D.watches.find(w => w.query.toLowerCase() === q || w.name.toLowerCase() === q) || null;
+  const text = (cmd.items || []).map(i => i.title || "").join(" ").toLowerCase();
+  let best = null;
+  for (const w of D.watches) { const words = w.query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length && words.every(x => text.includes(x)) && (!best || w.query.length > best.query.length)) best = w; }
+  return best;
+}
+function tilesUi() {
+  const els = document.querySelectorAll("[data-mk]"); if (!els.length) return;
+  const st = pendingStatuses();
+  for (const el of els) {
+    const [wid, site] = el.dataset.mk.split(":");
+    const mine = st.filter(r => r.p.cmd.site === site && (watchForCmd(r.p.cmd) || {}).id === +wid);
+    const tile = el.closest("a");
+    tile.classList.remove("busy", "justdone");
+    if (mine.length) {
+      const r = mine.find(x => x.cls === "run") || mine[0];
+      tile.classList.add("busy");
+      el.innerHTML = `<span class="mkline">${r.cls === "run" ? `<span class="spin"></span>` : "⏳"} ${esc(r.short)}${mine.length > 1 ? ` · +${mine.length - 1}` : ""}</span>
+        ${r.cls === "run" && r.pct != null ? `<span class="pbar thin"><i style="width:${r.pct.toFixed(1)}%"></i></span>` : ""}`;
+      continue;
+    }
+    const w = D.watches.find(x => x.id === +wid);
+    const done = (D.recent_pages || []).find(x => x.site === site && w && x.watch === w.name && Date.now() - new Date(x.at) < 20 * 60000);
+    if (done) {
+      tile.classList.add("justdone");
+      el.innerHTML = `<span class="mkline">✓ ${done.deals || done.leads ? [done.deals ? plural(done.deals, "deal", "deals") : "", done.leads ? plural(done.leads, "lead", "leads") : ""].filter(Boolean).join(", ") : "nothing worth buying"} · ${done.n} valued</span>`;
+    } else el.innerHTML = "";
+  }
+}
+function queueRows() {
+  const wait = pendingAnalyze();
+  const rows = pendingStatuses();
   const waitIds = new Set(wait.map(p => p.id));
   const done = (D.recent_pages || []).filter(x => !waitIds.has(x.cmd) && Date.now() - new Date(x.at) < 24 * 36e5).slice(0, 8)
     .map(x => ({cls: "done", label: `${SITE[x.site] || x.site}${x.query ? ` · “${x.query}”` : ""}${x.kind === "listing" ? " · single listing" : ""}`, sent: new Date(x.at), x}));
@@ -639,6 +689,7 @@ function queueHtml(rows) {
   }).join("")}</ol>`;
 }
 function progressUi() {
+  tilesUi();
   const box = $("#progBox"); if (!box) return;
   const pi = progressInfo(), rows = queueRows();
   const active = rows.filter(r => r.cls !== "done").length;
@@ -1087,7 +1138,7 @@ function watchCard(w, next) {
     <div class="top"><div><b>${esc(w.name)}</b><div class="q">“${esc(w.query)}” · ${w.min || w.max ? `${zl(w.min || 0)} – ${w.max ? zl(w.max) : "∞"}` : "any price"}</div></div>
       ${next ? `<span class="flag">Scan next</span>` : `<button class="btn ghost sm" data-wedit="${w.id}">Edit</button>`}</div>
     <div class="mk">${SEARCH_LINKS.map(([name, fn, k]) => { const f = freshness((w.last_sites || {})[k]);
-      return `<a class="${f.c}" href="${esc(fn(w))}" target="_blank" rel="noopener" title="Open the search on ${name}, newest first"><b>${name}<span aria-hidden="true">↗</span></b><span><span class="dot ${f.dot}"></span>${f.txt}</span></a>`; }).join("")}</div>
+      return `<a class="${f.c}" href="${esc(fn(w))}" target="_blank" rel="noopener" title="Open the search on ${name}, newest first"><b>${name}<span aria-hidden="true">↗</span></b><span><span class="dot ${f.dot}"></span>${f.txt}</span><span class="mkst" data-mk="${w.id}:${k}"></span></a>`; }).join("")}</div>
     <div class="meta">${w.listings || 0} listings valued · ${w.deals_7d ? `<b style="color:var(--green)">${w.deals_7d} deal${w.deals_7d > 1 ? "s" : ""}</b> this week` : "no deals this week"}${next ? ` · <button class="btn ghost sm" data-wedit="${w.id}" style="padding:0 4px">Edit</button>` : ""}</div>
   </div>`;
 }
