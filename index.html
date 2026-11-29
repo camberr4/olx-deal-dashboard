@@ -516,7 +516,8 @@ function viewDeals() {
   let rows = L().filter(l => (l.deal || l.possible || liveState(l)) && !bought(l));   // bought ones live in My flips
   if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
   if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
-  if (ui.onlyBuy) rows = rows.filter(l => l.delivery);
+  if (ui.onlyBuy) rows = rows.filter(l => l.delivery && l.site !== "al");
+  if (ui.site) rows = rows.filter(l => (l.site || "olx") === ui.site);
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
   const key = {profit: l => -(l.profit ?? 0), newest: l => -new Date(l.first_seen), margin: l => -(l.margin ?? 0), close: l => l.km ?? 1e9}[ui.sort];
@@ -530,6 +531,7 @@ function viewDeals() {
     <div class="filters">
       <input type="search" id="fq" placeholder="Search titles, items, cities" value="${esc(ui.q)}" aria-label="Search">
       <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
+      <select id="fsite" aria-label="Marketplace"><option value="">All marketplaces</option>${Object.entries(SITE).map(([k, t]) => `<option value="${k}" ${ui.site === k ? "selected" : ""}>${t}</option>`).join("")}</select>
       <select id="fs" aria-label="Sort">
         ${[["profit","Highest profit"],["newest","Newest"],["margin","Best margin"],["close","Closest to you"]].map(([k, t]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>${t}</option>`).join("")}
       </select>
@@ -553,12 +555,14 @@ function viewListings() {
   if (ui.lfilter === "near") rows = rows.filter(l => !l.deal && (l.profit ?? -1e9) > -0.15 * (l.buy_cost || 1));
   if (ui.lfilter === "deals") rows = rows.filter(l => l.deal);
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
+  if (ui.site) rows = rows.filter(l => (l.site || "olx") === ui.site);
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => l.title.toLowerCase().includes(q)); }
   const shown = rows.slice(0, 400);
   return `<div class="head"><div><h2>Everything analysed</h2><p>Last 3 days, newest first. Click a row for the full breakdown.</p></div></div>
     <div class="filters">
       <input type="search" id="fq" placeholder="Search titles" value="${esc(ui.q)}" aria-label="Search">
       <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
+      <select id="fsite" aria-label="Marketplace"><option value="">All marketplaces</option>${Object.entries(SITE).map(([k, t]) => `<option value="${k}" ${ui.site === k ? "selected" : ""}>${t}</option>`).join("")}</select>
       <select id="fl" aria-label="Show">${[["all","All"],["deals","Deals only"],["near","Almost deals"]].map(([k, t]) => `<option value="${k}" ${ui.lfilter === k ? "selected" : ""}>${t}</option>`).join("")}</select>
     </div>
     ${shown.length ? `<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th><th class="hide-m">Verdict</th><th class="hide-m">Seen</th></tr></thead><tbody>
@@ -982,6 +986,7 @@ document.addEventListener("change", ev => {
   else if (id === "fg") ui.hideGone = ev.target.checked;
   else if (id === "fb") ui.hideBad = ev.target.checked;
   else if (id === "fbuy") ui.onlyBuy = ev.target.checked;
+  else if (id === "fsite") ui.site = ev.target.value;
   else return;
   saveUi(); render();
 });
