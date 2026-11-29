@@ -304,7 +304,7 @@ async function fetchData() {
     res = await fetch(`https://raw.githubusercontent.com/${o}/${r}/bot-data/site/data.enc.json?t=${Date.now()}`, {cache: "no-store"});
   }
   if (res.status === 404) throw new Error(session.token
-      ? "No data yet. The bot creates it on its first run (within 10 minutes of setup)."
+      ? "No data yet. It appears a minute or two after the first page you analyze."
       : "Add your GitHub token — the bot's repository is private, so the dashboard needs it to read your data.");
   if (res.status === 403) throw new Error("The GitHub token can't read the bot's repository. Check it has access to it (Contents: read and write).");
   if (!res.ok) throw new Error(`Could not load data (HTTP ${res.status}).`);
@@ -422,7 +422,7 @@ function renderHeader() {
     m.innerHTML = `<div class="lbl"><span>Q${s.quarter} limit</span><span class="num">${zl(s.revenue)} / ${zl(s.limit)}</span></div>
       <div class="bar"><div class="fill" style="width:${pct}%"></div></div>`;
   } else m.innerHTML = `<div class="lbl"><span>Quarter limit for ${s.year} not set</span></div>`;
-  const n = L().filter(l => l.deal && l.status === "active" && fb(l) !== "bad" && !bought(l)).length;
+  const n = L().filter(l => (l.deal || l.possible) && l.status === "active" && fb(l) !== "bad" && !bought(l)).length;
   $("#dealCount").textContent = n || ""; $("#dealCount").classList.toggle("hidden", !n);
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false"));
 }
@@ -440,13 +440,15 @@ function chipsFor(l) {
   if (l.site === "al") c.push(`<span class="chip">Allegro Lokalnie</span>`);
   if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
   if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
+  if (l.title_only) c.push(`<span class="chip a">from title only</span>`);
+  if (l.profit_haggle != null && l.negotiable) c.push(`<span class="chip">${signed(l.profit_haggle)} if you get 10% off</span>`);
   if (l.scam_risk && l.scam_risk !== "low") c.push(`<span class="chip r">scam risk ${l.scam_risk}</span>`);
   if (bought(l)) c.push(`<span class="chip g">in your stock</span>`);
   return c.join("");
 }
 function tagHtml(l, big = false) {
   const p = l.profit ?? 0;
-  return `<div class="tag${p < 0 ? " neg" : ""}${big ? " big" : ""}"><span class="s">profit if resold</span><span class="v num">${signed(p)}</span><span class="s">${(l.margin ?? 0).toFixed(0)}% on ${zl(l.buy_cost)}</span></div>`;
+  return `<div class="tag${p < 0 ? " neg" : ""}${big ? " big" : ""}"><span class="s">${l.title_only ? "est. profit · title only" : "profit if resold"}</span><span class="v num">${signed(p)}</span><span class="s">${(l.margin ?? 0).toFixed(0)}% on ${zl(l.buy_cost)}</span></div>`;
 }
 function fbButtons(l) {
   const k = fb(l);
@@ -466,7 +468,8 @@ function dealRow(l) {
       ${tagHtml(l)}
       <div class="prices">asking <b class="num">${zl(l.price)}</b>${l.negotiable ? " · negotiable" : ""}<br>worth ${zl(l.value)} · resell ~${zl(l.resale)}</div>
       <div class="actions">
-        <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>
+        ${l.title_only ? `<a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener" data-check="${l.id}">Check details</a>`
+          : `<a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>`}
         ${bought(l) ? "" : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
         ${fbButtons(l)}
       </div>
@@ -476,16 +479,18 @@ function watchOptions(sel) {
   return `<option value="">All searches</option>` + D.watches.map(w => `<option value="${w.id}" ${String(sel) === String(w.id) ? "selected" : ""}>${esc(w.name)}</option>`).join("");
 }
 function viewDeals() {
-  let rows = L().filter(l => l.deal && !bought(l));   // bought ones live in My flips
+  let rows = L().filter(l => (l.deal || l.possible) && !bought(l));   // bought ones live in My flips
   if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
   if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
   const key = {profit: l => -(l.profit ?? 0), newest: l => -new Date(l.first_seen), margin: l => -(l.margin ?? 0), close: l => l.km ?? 1e9}[ui.sort];
   rows.sort((a, b) => key(a) - key(b));
+  const leads = rows.filter(l => !l.deal);
+  rows = rows.filter(l => l.deal);
   const h = D.health;
   return `<div class="head"><div><h2>Worth buying</h2>
-      <p>${rows.length ? `${rows.length} listing${rows.length > 1 ? "s" : ""} priced below what you could resell for. Best first.` : ""}</p></div></div>
+      <p>Listings priced below what you could resell them for, best first.</p></div></div>
     <div class="filters">
       <input type="search" id="fq" placeholder="Search titles, items, cities" value="${esc(ui.q)}" aria-label="Search">
       <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
@@ -495,13 +500,16 @@ function viewDeals() {
       <label class="chk"><input type="checkbox" id="fg" ${ui.hideGone ? "checked" : ""}> Only still available</label>
       <label class="chk"><input type="checkbox" id="fb" ${ui.hideBad ? "checked" : ""}> Hide 👎</label>
     </div>
-    ${rows.length ? `<div class="deals">${rows.map(dealRow).join("")}</div>` :
-      `<div class="empty"><b>No deals right now</b>${!D.auto_scan ? `Open a search on OLX or Allegro Lokalnie and click your <b style="display:inline;font:inherit">Analyze deals</b> bookmark. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button>` :
+    ${leads.length ? `<section class="sec" style="margin:0 0 22px"><h3 style="margin-bottom:2px">Leads to check · ${leads.length}</h3>
+      <p class="small muted" style="margin:0 0 10px">Priced well going by the title alone. Click <b>Check details</b>, then your <b>Analyze deals</b> bookmark on that page: the bot reads the description and photos and confirms or drops it.</p>
+      <div class="deals">${leads.map(dealRow).join("")}</div></section>` : ""}
+    ${rows.length ? `${leads.length ? `<h3>Checked deals · ${rows.length}</h3>` : ""}<div class="deals">${rows.map(dealRow).join("")}</div>` :
+      leads.length ? "" : `<div class="empty"><b>No deals right now</b>${!D.auto_scan ? `Open a search on OLX or Allegro Lokalnie and click your <b style="display:inline;font:inherit">Analyze deals</b> bookmark. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button>` :
         D.totals.observations < 200 ? "The bot is still learning prices — the first deals usually show up within a day." :
         `It checks ${D.watches.filter(w => w.enabled).length} searches every ${D.interval_min} minutes and e-mails you when something good appears.`}${h.waiting ? `<br>${h.waiting} listings are waiting for analysis.` : ""}</div>`}`;
 }
 function viewListings() {
-  let rows = L().slice();
+  let rows = L().filter(l => !l.off_target);
   if (ui.lfilter === "near") rows = rows.filter(l => !l.deal && (l.profit ?? -1e9) > -0.15 * (l.buy_cost || 1));
   if (ui.lfilter === "deals") rows = rows.filter(l => l.deal);
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
@@ -581,7 +589,7 @@ function viewPrices() {
   let rows = D.prices.slice();
   if (ui.ptext) { const q = ui.ptext.toLowerCase(); rows = rows.filter(p => p.name.toLowerCase().includes(q)); }
   const cm = D.condition_multipliers;
-  return `<div class="head"><div><h2>Price guide</h2><p>What the bot has learned from ${D.totals.observations.toLocaleString("pl-PL")} prices and ${D.totals.sold.toLocaleString("pl-PL")} detected sales (${D.totals.sold_olx} via OLX Delivery). Typical used prices on OLX.</p></div></div>
+  return `<div class="head"><div><h2>Price guide</h2><p>What the bot has learned from ${D.totals.observations.toLocaleString("pl-PL")} prices and ${D.totals.sold.toLocaleString("pl-PL")} detected sales (${D.totals.sold_olx} via OLX Delivery). Typical used prices on OLX and Allegro Lokalnie.</p></div></div>
     <div class="filters"><input type="search" id="pq" placeholder="Find an item, e.g. switch oled" value="${esc(ui.ptext)}" aria-label="Find item"></div>
     ${rows.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Item</th><th class="r">Like new</th><th class="r">Good</th><th class="r">Fair</th><th class="r hide-m">Data</th><th class="hide-m">30-day trend</th></tr></thead><tbody>
     ${rows.slice(0, 400).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${zl(p.like_new)}</td><td class="r num"><b>${zl(p.good)}</b></td><td class="r num">${zl(p.fair)}</td>
@@ -618,13 +626,17 @@ function viewAnalyze() {
   }
   if (lp && lp.ids) {
     const rows = lp.ids.map(byId).filter(Boolean).sort((a, b) => (b.profit ?? -1e9) - (a.profit ?? -1e9));
-    const deals = rows.filter(l => l.deal), rest = rows.filter(l => !l.deal);
+    const deals = rows.filter(l => l.deal), leads = rows.filter(l => l.possible && !l.deal);
+    const side = rows.filter(l => l.off_target), rest = rows.filter(l => !l.deal && !l.possible && !l.off_target);
     const st = lp.stages || {}, skipped = lp.not_valued || [];
     result += `<section class="panel"><h3 style="margin-bottom:2px">Last page you analyzed</h3>
       <p class="small muted" style="margin:0">${esc(SITE[lp.site] || lp.site)}${lp.query ? ` · “${esc(lp.query)}”` : ""} · ${lp.ids.length} listing${lp.ids.length > 1 ? "s" : ""} · ${ago(lp.at)}${lp.page_url ? ` · <a href="${esc(lp.page_url)}" target="_blank" rel="noopener">open page</a>` : ""}</p>
-      <div class="stat"><div><b>${deals.length}</b><span class="small muted">worth buying</span></div><div><b>${st.analyzed || 0}</b><span class="small muted">valued</span></div>
+      <div class="stat"><div><b>${deals.length}</b><span class="small muted">checked deals</span></div><div><b>${leads.length}</b><span class="small muted">leads to check</span></div><div><b>${st.analyzed || 0}</b><span class="small muted">valued</span></div>
         ${skipped.length ? `<div><b>${skipped.length}</b><span class="small muted">not valued</span></div>` : ""}</div></section>
-      ${deals.length ? `<div class="deals" style="margin-top:12px">${deals.map(dealRow).join("")}</div>` : `<div class="empty" style="margin-top:12px"><b>No deals on that page</b>Everything there is priced at or above what you could resell it for.</div>`}
+      ${leads.length ? `<section class="sec" style="margin-top:16px"><h3 style="margin-bottom:2px">Leads to check</h3><p class="small muted" style="margin:0 0 10px">Good prices going by the title. Click <b>Check details</b>, then your bookmark on that page, for a full check with description and photos.</p><div class="deals">${leads.map(dealRow).join("")}</div></section>` : ""}
+      ${deals.length ? `<section class="sec" style="margin-top:16px"><h3>Checked deals</h3><div class="deals">${deals.map(dealRow).join("")}</div></section>` : leads.length ? "" : `<div class="empty" style="margin-top:12px"><b>No deals on that page</b>Everything there is priced at or above what you could resell it for.</div>`}
+      ${side.length ? `<details class="sec" style="margin-top:14px"><summary class="small muted" style="cursor:pointer">Hidden: ${side.length} accessor${side.length > 1 ? "ies, games and other items" : "y or other item"} that aren't what you searched for</summary>
+        <div class="tablewrap" style="margin-top:8px"><table class="t"><tbody>${side.map(miniRow).join("")}</tbody></table></div></details>` : ""}
       ${rest.length ? `<section class="sec" style="margin-top:18px"><h3>Everything else on that page</h3><div class="tablewrap"><table class="t"><thead><tr><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th></tr></thead><tbody>${rest.map(miniRow).join("")}</tbody></table></div></section>` : ""}
       ${skipped.length ? `<p class="small muted" style="margin-top:10px">Not valued: ${skipped.slice(0, 12).map(x => `${esc(x.title)} (${esc({pending: "waiting — daily AI budget used up", skipped: "skipped", error: "AI error"}[x.reason] || x.reason)})`).join("; ")}${skipped.length > 12 ? "…" : ""}</p>` : ""}`;
   }
@@ -754,7 +766,7 @@ function openListing(id) {
   const l = byId(id);
   if (!l) { toast("That listing is no longer in the bot's memory.", true); return; }
   const comps = (l.components || []).map(c => `<tr><td>${c.qty > 1 ? c.qty + "× " : ""}${esc(c.name)}<div class="small muted">${COND[c.condition] || c.condition}${c.notes ? " · " + esc(c.notes) : ""}</div></td>
-    <td class="r num"><b>${c.unit_value == null ? "?" : zl(c.value)}</b><div class="small muted"><span class="dot ${c.confidence}"></span>${c.n_obs ? c.n_obs + " prices" : "AI estimate"}${c.n_sold ? `, ${c.n_sold} sold` : ""}</div></td></tr>`).join("");
+    <td class="r num"><b>${c.unit_value == null ? "?" : zl(c.value)}</b><div class="small muted"><span class="dot ${c.confidence}"></span>${c.n_obs ? c.n_obs + " prices" : "AI estimate"}${c.n_sold ? `, ${c.n_sold} sold` : ""}${c.new_price ? ` · new ${zl(c.new_price)}` : ""}</div></td></tr>`).join("");
   const list = (t, arr) => arr && arr.length ? `<p><b>${t}:</b> ${esc(arr.join("; "))}</p>` : "";
   $("#drawer").innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
@@ -768,7 +780,7 @@ function openListing(id) {
       ${tagHtml(l, true)}
     </div>
     <div class="actions" style="justify-content:flex-start">
-      <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>
+      <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener" ${l.title_only ? `data-check="${l.id}">Check details` : `>Open on ${siteName(l)}`}</a>
       ${bought(l) ? `<span class="chip g">in your stock</span>` : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
       ${fbButtons(l)}
       <button class="btn ${fb(l) === "wrong" ? "on-bad" : ""}" data-fb="wrong" data-id="${l.id}" title="The valuation is wrong — don't learn from this listing">Valuation is wrong</button>
@@ -776,8 +788,9 @@ function openListing(id) {
     <div class="sec"><h4>What's included and what it's worth</h4>
       <table class="t"><tbody>${comps}</tbody></table>
       <p class="small muted" style="margin-top:6px">You pay ${zl(l.buy_cost)} incl. shipping · resell for ~${zl(l.resale)} · profit ${signed(l.profit)} (${(l.margin ?? 0).toFixed(0)}%).</p></div>
-    <div class="sec"><h4>${l.deal ? "Why it's a deal" : "Why it's not a deal"}</h4>
-      ${l.deal ? `<p>${l.strong ? "🔥 " : ""}Asking price is ${Math.round(l.below)}% below the learned market value.</p>` : `<p>${esc((l.reasons || []).join(", ") || "–")}</p>`}
+    ${l.title_only ? `<p class="small" style="background:var(--amber-soft);padding:8px 10px;border-radius:8px">Valued from the search tile only (title, price, condition). Open it and click your bookmark there for a full check with the description and photos.</p>` : ""}
+    <div class="sec"><h4>${l.deal ? "Why it's a deal" : l.possible ? "Why it looks promising" : "Why it's not a deal"}</h4>
+      ${l.deal || l.possible ? `<p>${l.strong ? "🔥 " : ""}Asking price is ${Math.round(l.below)}% below the learned market value.</p>` : `<p>${esc((l.reasons || []).join(", ") || "–")}</p>`}
       ${l.verified ? `<p><b>Second check:</b> ${esc(l.verified)} — ${esc(l.verify_reason || "")}</p>` : ""}</div>
     <div class="sec"><h4>Condition & risks</h4>
       ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}${list("Defects", l.defects)}${list("Watch out", l.flags)}${list("Unclear", l.missing)}
@@ -884,6 +897,8 @@ function csvCosts(year) {
 
 /* ───────────── events ───────────── */
 document.addEventListener("click", async ev => {
+  const chk = ev.target.closest("[data-check]");
+  if (chk) { toast("Opened in a new tab. Click your “Analyze deals” bookmark on that page for the full check."); return; }
   const t = ev.target.closest("button, [data-open], [data-close]");
   if (!t) return;
   const d = t.dataset;
