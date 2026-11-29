@@ -657,14 +657,32 @@ async function handleImport() {
     <p class="small muted">This didn't come from the bookmark made on this device, so please confirm. To skip this question next time, drag the button on the “Analyze a page” tab to your bookmarks bar again.</p>`, "Analyze", go);
 }
 
+const olxSearchUrl = w => {
+  const q = new URLSearchParams({"search[order]": "created_at:desc"});
+  if (w.min) q.set("search[filter_float_price:from]", Math.round(w.min));
+  if (w.max) q.set("search[filter_float_price:to]", Math.round(w.max));
+  const slug = w.query.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+  return `https://www.olx.pl/oferty/q-${encodeURIComponent(slug)}/?${q}`;
+};
+const alSearchUrl = w => {
+  const q = new URLSearchParams({sort: "startingTime-desc"});
+  if (w.min) q.set("price_from", Math.round(w.min));
+  if (w.max) q.set("price_to", Math.round(w.max));
+  return `https://allegrolokalnie.pl/oferty/q/${encodeURIComponent(w.query.trim())}?${q}`;
+};
 function viewGroups() {
-  const ws = D.watches.filter(w => w.listings > 0).sort((a, b) => b.listings - a.listings);
-  return `<div class="head"><div><h2>Searches</h2><p>One group per thing you analyze. A page you analyze joins the group with the same search words, or starts a new one. Prices are learned per item, so every page makes the next valuation better.</p></div></div>
-    ${ws.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r">Listings valued</th><th class="r">New / 24 h</th><th class="r">Deals / 7 d</th><th></th></tr></thead><tbody>
+  const ws = D.watches.slice().sort((a, b) => (b.last_run || "").localeCompare(a.last_run || "") || a.name.localeCompare(b.name));
+  return `<div class="head"><div><h2>Searches</h2><p>Click a site to open the search (newest first, with the price range), then click your <b>Analyze deals</b> bookmark on that page.</p></div>
+      <button class="btn primary" data-act="watch-add">Add search</button></div>
+    <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r hide-m">Price range</th><th>Last analyzed</th><th class="r hide-m">Valued</th><th class="r hide-m">Deals / 7 d</th><th>Open</th><th></th></tr></thead><tbody>
     ${ws.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
-      <td class="r num">${w.listings}</td><td class="r num">${w.new_24h}</td><td class="r num">${w.deals_7d}</td>
-      <td class="r"><button class="btn ghost" data-wedit="${w.id}">Rename</button></td></tr>`).join("")}
-    </tbody></table></div>` : `<div class="empty"><b>No searches yet</b>They appear here after you analyze your first page. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button></div>`}`;
+      <td class="r num hide-m">${w.min || w.max ? `${zl(w.min || 0)} – ${w.max ? zl(w.max) : "∞"}` : "any"}</td>
+      <td class="small">${w.last_run ? ago(w.last_run) : `<span class="muted">never</span>`}</td>
+      <td class="r num hide-m">${w.listings || 0}</td><td class="r num hide-m">${w.deals_7d}</td>
+      <td style="white-space:nowrap"><a class="btn primary" href="${esc(olxSearchUrl(w))}" target="_blank" rel="noopener">OLX</a>
+        <a class="btn" href="${esc(alSearchUrl(w))}" target="_blank" rel="noopener">Allegro Lokalnie</a></td>
+      <td class="r"><button class="btn ghost" data-wedit="${w.id}">Edit</button></td></tr>`).join("")}
+    </tbody></table></div>`;
 }
 function viewSearches() {
   if (!D.auto_scan) return viewGroups();
@@ -825,17 +843,12 @@ function editDialog(table, id) {
   dialog("Edit", spec, "Save", fd => send({type: "update", table, id, fields: fd}, "Edit"), delObj);
 }
 function watchDialog(w) {
-  if (w && !D.auto_scan) {
-    dialog("Rename search", inp("name", "Name", w.name, "text", "required"), "Save",
-      fd => send({type: "watch_update", id: w.id, name: fd.name}, "Rename"),
-      Object.assign(new String(`<button class="btn ghost" value="delete" formnovalidate style="margin-right:auto;color:var(--risk)">Remove</button>`), {onDelete: () => confirm(`Remove “${w.name}”? Learned prices are kept.`) && send({type: "watch_remove", id: w.id}, "Remove search")}));
-    return;
-  }
+
   dialog(w ? "Edit search" : "Add a search",
     inp("query", "Search for (as you'd type on OLX)", w ? w.query : "", "text", "required placeholder='nintendo switch lite'") +
     inp("name", "Name (optional)", w ? w.name : "") +
     `<div class="row2">${money("min", "Minimum price (zł)", w ? w.min ?? "" : "")}${money("max", "Maximum price (zł)", w ? w.max ?? "" : "")}</div>
-     <p class="small muted">Tip: a minimum price skips cases, cables and accessories. A new search first learns prices for one check, then starts alerting.</p>`,
+     <p class="small muted">${D.auto_scan ? "Tip: a minimum price skips cases, cables and accessories. A new search first learns prices for one check, then starts alerting." : "The price range goes into the OLX / Allegro Lokalnie links, so cases, cables and accessories stay off the page."}</p>`,
     w ? "Save" : "Add search",
     fd => w ? send({type: "watch_update", id: w.id, query: fd.query, name: fd.name, min: fd.min, max: fd.max}, "Search") : send({type: "watch_add", ...fd}, "New search"),
     w ? Object.assign(new String(`<button class="btn ghost" value="delete" formnovalidate style="margin-right:auto;color:var(--risk)">Remove</button>`), {onDelete: () => confirm(`Remove “${w.name}”? Learned prices are kept.`) && send({type: "watch_remove", id: w.id}, "Remove search")}) : "");
