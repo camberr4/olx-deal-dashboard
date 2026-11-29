@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="bot-repo" content="camberr4/olx-deal-bot">
+<title>Deal Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EEF1F0; --surface:#FFFFFF; --sunk:#F6F8F7; --ink:#1B2A2F; --muted:#5B6B70; --line:#D9E0DE;
+  --green:#0E8A6A; --green-soft:#DCF1EA; --tag:#F5C542; --tag-ink:#3A2E05; --risk:#C2410C; --risk-soft:#FBE6DC;
+  --amber:#9A6410; --amber-soft:#FBF0D9; --focus:#2563EB;
+  --display:"Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--body)}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.hidden{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+
+/* top bar */
+header.top{position:sticky;top:0;z-index:20;background:var(--ink);color:#fff}
+.top-in{max-width:1180px;margin:auto;padding:10px 20px;display:flex;align-items:center;gap:18px}
+.brand{font:700 19px/1 var(--display);letter-spacing:-.01em;white-space:nowrap}
+.brand b{color:var(--tag)}
+.status{font-size:13px;color:#B9C6C9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter{margin-left:auto;min-width:220px;cursor:pointer;background:none;border:0;padding:0;text-align:left;color:#fff}
+.meter .lbl{font-size:12px;color:#B9C6C9;display:flex;justify-content:space-between;gap:10px}
+.meter .bar{height:7px;background:#34474D;border-radius:4px;overflow:hidden;margin-top:4px}
+.meter .fill{height:100%;background:var(--green);border-radius:4px}
+.meter.warn .fill{background:var(--tag)} .meter.over .fill{background:#F26B3A}
+nav.tabs{background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:52px;z-index:19}
+.tabs-in{max-width:1180px;margin:auto;padding:0 12px;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.tabs-in button{background:none;border:0;padding:13px 12px;cursor:pointer;color:var(--muted);font-weight:500;white-space:nowrap;border-bottom:2px solid transparent}
+.tabs-in button[aria-current="page"]{color:var(--ink);border-bottom-color:var(--ink)}
+.tabs-in .count{font-size:12px;background:var(--tag);color:var(--tag-ink);border-radius:9px;padding:1px 7px;margin-left:5px;font-weight:600}
+main{max-width:1180px;margin:auto;padding:18px 20px 80px}
+h2{font:700 24px/1.2 var(--display);letter-spacing:-.01em;margin:0}
+h3{font:700 17px/1.3 var(--display);margin:0 0 10px}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.head p{margin:4px 0 0;color:var(--muted);font-size:14px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:500;text-decoration:none;white-space:nowrap;font-size:14px}
+.btn:hover{border-color:#B8C4C1}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.good{background:var(--green);border-color:var(--green);color:#fff}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.icon{padding:7px 9px}
+.btn.on{background:var(--green-soft);border-color:var(--green);color:var(--green)}
+.btn.on-bad{background:var(--risk-soft);border-color:var(--risk);color:var(--risk)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filters input[type=search]{flex:1 1 220px;min-width:180px}
+input[type=text],input[type=search],input[type=number],input[type=date],input[type=password],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+textarea{width:100%;min-height:64px}
+label.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);padding:0 4px;cursor:pointer}
+
+/* deal rows */
+.deals{display:flex;flex-direction:column;gap:10px}
+.deal{display:grid;grid-template-columns:148px 1fr auto;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;align-items:start}
+.deal.gone{opacity:.62}
+.thumb{width:148px;height:111px;border-radius:8px;background:var(--sunk) center/cover no-repeat;position:relative;cursor:pointer;border:0;padding:0}
+.thumb .n{position:absolute;right:6px;bottom:6px;background:rgba(27,42,47,.8);color:#fff;font-size:11px;border-radius:5px;padding:1px 6px}
+.deal .mid{min-width:0}
+.deal .title{font-weight:600;font-size:16px;line-height:1.35;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.deal .title:hover{text-decoration:underline}
+.inside{margin:6px 0 8px;font-size:14px;color:var(--ink)}
+.inside span+span::before{content:"+";color:var(--muted);margin:0 6px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{font-size:12px;border-radius:6px;padding:2px 7px;background:var(--sunk);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
+.chip.g{background:var(--green-soft);color:var(--green);border-color:transparent}
+.chip.r{background:var(--risk-soft);color:var(--risk);border-color:transparent}
+.chip.a{background:var(--amber-soft);color:var(--amber);border-color:transparent}
+.right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:200px}
+.prices{font-size:13px;color:var(--muted);text-align:right;line-height:1.4}
+.prices b{color:var(--ink);font-size:15px}
+.actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+/* the price tag — the one bold element */
+.tag{position:relative;display:inline-flex;flex-direction:column;align-items:flex-end;background:var(--tag);color:var(--tag-ink);
+  padding:7px 14px 7px 26px;border-radius:4px 8px 8px 4px;clip-path:polygon(14px 0,100% 0,100% 100%,14px 100%,0 50%)}
+.tag::before{content:"";position:absolute;left:11px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--surface)}
+.tag .v{font:800 23px/1.05 var(--display);letter-spacing:-.02em}
+.tag .s{font-size:11px;opacity:.85}
+.tag.neg{background:#E3E8E6;color:var(--muted)}
+.tag.big .v{font-size:30px}
+
+/* cards & tables */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.grid2{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{font-weight:600;font-size:12px;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.t td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.t tr:last-child td{border-bottom:0}
+table.t .r{text-align:right}
+table.t tr.click{cursor:pointer} table.t tr.click:hover td{background:var(--sunk)}
+.tablewrap{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:auto}
+.pos{color:var(--green);font-weight:600} .neg{color:var(--risk)}
+.mini{width:52px;height:39px;border-radius:5px;background:var(--sunk) center/cover no-repeat;display:block}
+.empty{padding:40px 20px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:12px}
+.empty b{display:block;color:var(--ink);font:700 18px var(--display);margin-bottom:4px}
+
+/* quarter */
+.q-big{display:flex;gap:28px;align-items:flex-end;flex-wrap:wrap}
+.q-num{font:800 40px/1 var(--display);letter-spacing:-.02em}
+.q-bar{height:14px;background:var(--sunk);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:14px 0 6px;position:relative}
+.q-bar .fill{height:100%;background:var(--green)}
+.q-bar.warn .fill{background:var(--tag)} .q-bar.over .fill{background:var(--risk)}
+.q-bar .m80{position:absolute;left:80%;top:-2px;bottom:-2px;border-left:1px dashed var(--muted)}
+.qs{display:flex;gap:8px;margin-top:10px}
+.qs div{flex:1;background:var(--sunk);border-radius:8px;padding:8px 10px;font-size:13px}
+.qs .cur{outline:2px solid var(--ink)}
+.kv{display:grid;grid-template-columns:auto auto;gap:4px 16px;font-size:14px}
+.kv div:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.kv .tot{font-weight:700;border-top:1px solid var(--line);padding-top:4px}
+
+/* drawer & dialog */
+.scrim{position:fixed;inset:0;background:rgba(27,42,47,.45);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,100%);background:var(--surface);z-index:41;overflow:auto;box-shadow:-10px 0 30px rgba(27,42,47,.18)}
+.drawer .in{padding:18px 20px 40px}
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--sunk)}
+.gallery img:first-child{grid-column:1/-1;aspect-ratio:16/10}
+.sec{margin-top:16px}
+.sec h4{font:600 14px var(--body);margin:0 0 6px}
+.sec p{margin:0 0 4px;font-size:14px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.dot.high{background:var(--green)} .dot.medium{background:#C99A2E} .dot.low{background:var(--risk)}
+dialog{border:0;border-radius:14px;padding:0;width:min(460px,calc(100% - 24px));color:var(--ink);box-shadow:0 20px 50px rgba(27,42,47,.3)}
+dialog::backdrop{background:rgba(27,42,47,.45)}
+dialog form{padding:18px 20px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:14px}
+.field span{color:var(--muted);font-size:13px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+/* sync + toast */
+.sync{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:9px 14px;font-size:14px;z-index:50;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.spin{width:14px;height:14px;border:2px solid #6B7F84;border-top-color:#fff;border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toast{position:fixed;right:16px;top:70px;z-index:60;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:8px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(27,42,47,.15);max-width:340px}
+.toast.err{border-left-color:var(--risk)}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+
+/* connect */
+.connect{max-width:520px;margin:8vh auto;padding:0 20px}
+.connect .panel{padding:24px}
+.connect h1{font:800 32px/1.1 var(--display);margin:0 0 6px;letter-spacing:-.02em}
+.err-box{background:var(--risk-soft);color:var(--risk);border-radius:8px;padding:8px 12px;font-size:14px;margin-top:10px}
+.note{background:var(--sunk);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted)}
+
+@media (max-width:820px){
+  .deal{grid-template-columns:96px 1fr}
+  .thumb{width:96px;height:72px}
+  .right{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
+  .prices{text-align:left}
+  .grid2,.grid3{grid-template-columns:1fr}
+  .status{display:none}
+  .meter{min-width:150px}
+  .hide-m{display:none}
+}
+</style>
+</head>
+<body>
+
+<div id="connect" class="connect hidden">
+  <div class="panel">
+    <h1>Deal Bot</h1>
+    <p class="muted">Enter the password you set as <code>STATE_PASSWORD</code>. Your data is encrypted with it and is unreadable without it.</p>
+    <form id="connectForm">
+      <label class="field"><span>Password</span><input type="password" id="cPass" autocomplete="current-password" required></label>
+      <label class="field"><span>GitHub token (github_pat_…) — needed to read your private bot and to make changes</span>
+        <input type="password" id="cToken" placeholder="github_pat_…" autocomplete="off"></label>
+      <details class="small muted" style="margin-bottom:10px"><summary>Repository</summary>
+        <label class="field" style="margin-top:8px"><span>owner/repo</span><input type="text" id="cRepo" placeholder="camberr4/olx-deal-bot"></label>
+      </details>
+      <label class="chk" style="padding:0;margin-bottom:14px;display:flex"><input type="checkbox" id="cRemember" checked> Remember on this device</label>
+      <button class="btn primary" type="submit">Open dashboard</button>
+      <div id="cErr" class="err-box hidden"></div>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="top"><div class="top-in">
+    <div class="brand">Deal<b>Bot</b></div>
+    <div class="status" id="status"></div>
+    <button class="meter" id="meter" title="Działalność nierejestrowana quarterly revenue limit"></button>
+  </div></header>
+  <nav class="tabs"><div class="tabs-in" id="tabs">
+    <button data-tab="deals">Deals<span class="count" id="dealCount"></span></button>
+    <button data-tab="listings">All listings</button>
+    <button data-tab="flips">My flips</button>
+    <button data-tab="prices">Price guide</button>
+    <button data-tab="searches">Searches</button>
+    <button data-tab="settings">Settings</button>
+  </div></nav>
+  <main id="main"></main>
+</div>
+
+<div id="drawerWrap" class="hidden"><div class="scrim" data-close></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="Listing details"><div class="in" id="drawer"></div></aside></div>
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div id="sync" class="sync hidden"><div class="spin"></div><span id="syncText"></span></div>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+"use strict";
+/* ───────────── helpers ───────────── */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const zl = v => v == null || isNaN(v) ? "–" : Math.round(v).toLocaleString("pl-PL") + " zł";
+const zl2 = v => v == null ? "–" : Number(v).toLocaleString("pl-PL", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " zł";
+const minus = v => (v ? "−" : "") + zl2(v || 0);
+const signed = v => v == null ? "–" : (v >= 0 ? "+" : "−") + zl(Math.abs(v));
+const ago = iso => { if (!iso) return "–"; const m = (Date.now() - new Date(iso)) / 60000;
+  if (m < 1.5) return "just now"; if (m < 60) return Math.round(m) + " min ago";
+  if (m < 48 * 60) return Math.round(m / 60) + " h ago"; return Math.round(m / 1440) + " days ago"; };
+const dayFmt = d => d ? new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString("pl-PL") : "–";
+const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const COND = {new:"new", like_new:"like new", good:"good", fair:"fair", poor:"poor", for_parts:"for parts"};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("db_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("db_" + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem("db_" + k); } catch {} },
+};
+let session = { pass: null, token: null, repo: null };
+let D = null;            // decrypted bot data
+let tab = "deals";
+let pending = store.get("pending", []);
+let ui = store.get("ui", { q: "", watch: "", sort: "profit", hideGone: true, hideBad: true, lfilter: "all", ptext: "" });
+const saveUi = () => store.set("ui", ui);
+
+/* ───────────── crypto (matches olxbot/crypto.py) ───────────── */
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64e = buf => { let s = ""; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const keyCache = new Map();
+async function deriveKey(pass, salt, iter) {
+  const id = b64e(salt) + iter;
+  if (keyCache.has(id)) return keyCache.get(id);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  const k = await crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt, iterations: iter}, base,
+    {name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"]);
+  keyCache.set(id, k); return k;
+}
+async function decryptJSON(text, pass) {
+  const env = JSON.parse(text);
+  const k = await deriveKey(pass, b64d(env.salt), env.iter);
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64d(env.iv)}, k, b64d(env.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function encryptJSON(obj, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iter = 150000;
+  const k = await deriveKey(pass, salt, iter);
+  const ct = await crypto.subtle.encrypt({name: "AES-GCM", iv}, k, new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({v: 1, iter, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct)});
+}
+
+/* ───────────── GitHub I/O ───────────── */
+function guessRepo() {
+  const meta = document.querySelector('meta[name="bot-repo"]');
+  if (meta && meta.content) return meta.content;
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  const seg = location.pathname.split("/").filter(Boolean)[0];
+  return m && seg ? `${m[1]}/${seg}` : "";
+}
+const params = new URLSearchParams(location.search);
+async function fetchData() {
+  if (params.get("data")) {                       // local preview: ?data=data.json
+    const r = await fetch(params.get("data") + "?t=" + Date.now());
+    const t = await r.text(), obj = JSON.parse(t);
+    if (!(obj.ct && obj.salt)) return obj;
+    try { return await decryptJSON(t, session.pass); }
+    catch { throw new Error("Wrong password — it must match the STATE_PASSWORD secret exactly."); }
+  }
+  const [o, r] = session.repo.split("/");
+  let res;
+  if (session.token) {
+    res = await fetch(`https://api.github.com/repos/${o}/${r}/contents/site/data.enc.json?ref=bot-data&t=${Date.now()}`,
+      {headers: {Authorization: `Bearer ${session.token}`, Accept: "application/vnd.github.raw+json"}, cache: "no-store"});
+    if (res.status === 401) throw new Error("The GitHub token was rejected. Create a new one (Settings → Connection).");
+  } else {
+    res = await fetch(`https://raw.githubusercontent.com/${o}/${r}/bot-data/site/data.enc.json?t=${Date.now()}`, {cache: "no-store"});
+  }
+  if (res.status === 404) throw new Error(session.token
+      ? "No data yet. The bot creates it on its first run (within 10 minutes of setup)."
+      : "Add your GitHub token — the bot's repository is private, so the dashboard needs it to read your data.");
+  if (res.status === 403) throw new Error("The GitHub token can't read the bot's repository. Check it has access to it (Contents: read and write).");
+  if (!res.ok) throw new Error(`Could not load data (HTTP ${res.status}).`);
+  const text = await res.text();
+  try { return await decryptJSON(text, session.pass); }
+  catch { throw new Error("Wrong password — it must match the STATE_PASSWORD secret exactly."); }
+}
+async function gh(path, opts = {}) {
+  const res = await fetch(`https://api.github.com/repos/${session.repo}${path}`, {...opts,
+    headers: {Authorization: `Bearer ${session.token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json"}});
+  if (!res.ok && res.status !== 204) {
+    let msg = `GitHub error ${res.status}`;
+    try { msg += ": " + (await res.json()).message; } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+/* ───────────── commands (encrypted → bot-inbox branch → bot applies) ───────────── */
+async function send(cmd, label) {
+  if (params.get("data")) { toast("Preview mode — changes are not sent.", true); return false; }
+  if (!session.token) { toast("Add a GitHub token in Settings → Connection to make changes here.", true); return false; }
+  const id = `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const body = await encryptJSON({...cmd, id, at: new Date().toISOString()}, session.pass);
+  const content = btoa(unescape(encodeURIComponent(body)));
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await gh(`/contents/${id}.json`, {method: "PUT", body: JSON.stringify({message: "dashboard command", content, branch: "bot-inbox"})});
+      break;
+    } catch (e) {
+      if (attempt === 2) { toast(String(e.message).includes("No commit found") || String(e.message).includes("404")
+          ? "The bot hasn't finished its first run yet — try again in a few minutes." : e.message, true); return false; }
+      await new Promise(r => setTimeout(r, 1200));
+    }
+  }
+  try { await gh(`/dispatches`, {method: "POST", body: JSON.stringify({event_type: "olx-command"})}); } catch {}
+  pending.push({id, cmd, label, at: Date.now()});
+  store.set("pending", pending);
+  syncUi(); render(); schedulePoll(15000);
+  return true;
+}
+function reconcile() {
+  if (!D) return;
+  const done = [], keep = [];
+  for (const p of pending) {
+    const r = D.commands && D.commands[p.id];
+    if (r) done.push([p, r]); else if (Date.now() - p.at < 30 * 60000) keep.push(p);
+  }
+  pending = keep; store.set("pending", pending);
+  for (const [p, r] of done) toast(r.ok ? `${p.label}: done` : `${p.label}: ${r.message}`, !r.ok);
+}
+function syncUi() {
+  const el = $("#sync");
+  if (!pending.length) { el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  $("#syncText").textContent = pending.length === 1 ? `Applying “${pending[0].label}” — about 1–2 min` : `Applying ${pending.length} changes — about 1–2 min`;
+}
+// pending changes shown immediately
+function pendingFeedback(id) { let k = null; for (const p of pending) if (p.cmd.type === "feedback" && p.cmd.listing_id === id) k = p.cmd.kind; return k; }
+function pendingBought(id) { return pending.some(p => p.cmd.type === "buy" && p.cmd.listing_id === id); }
+
+let toastT;
+function toast(msg, err = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.add("hidden"), 6000);
+}
+
+/* ───────────── loading ───────────── */
+let pollT;
+function schedulePoll(ms) { clearTimeout(pollT); pollT = setTimeout(load, ms); }
+async function load(first = false) {
+  try {
+    D = await fetchData();
+    reconcile(); syncUi();
+    $("#connect").classList.add("hidden"); $("#app").classList.remove("hidden");
+    render(); if (first) route();
+  } catch (e) {
+    if (first || !D) { showConnect(e.message); return; }
+    toast(e.message, true);
+  }
+  schedulePoll(pending.length ? 20000 : 120000);
+}
+function showConnect(err) {
+  $("#app").classList.add("hidden"); $("#connect").classList.remove("hidden");
+  $("#cRepo").value = session.repo || guessRepo();
+  $("#cToken").value = session.token || "";
+  const e = $("#cErr"); if (err) { e.textContent = err; e.classList.remove("hidden"); } else e.classList.add("hidden");
+}
+$("#connectForm").addEventListener("submit", ev => {
+  ev.preventDefault();
+  session = {pass: $("#cPass").value, token: $("#cToken").value.trim() || null, repo: ($("#cRepo").value.trim() || guessRepo())};
+  if (!session.repo && !params.get("data")) { showConnect("Enter your repository as owner/repo."); return; }
+  if ($("#cRemember").checked) store.set("session", session); else store.del("session");
+  load(true);
+});
+
+/* ───────────── derived data ───────────── */
+const L = () => D.listings || [];
+const byId = id => L().find(l => l.id === id);
+function fb(l) { return pendingFeedback(l.id) || l.feedback; }
+function bought(l) { return l.purchased || pendingBought(l.id); }
+
+/* ───────────── header ───────────── */
+function renderHeader() {
+  const h = D.health || {};
+  const next = h.last_run ? Math.max(0, D.interval_min - Math.round((Date.now() - new Date(h.last_run)) / 60000)) : null;
+  $("#status").textContent = D.paused ? "Paused · not checking OLX" :
+    `Checked ${ago(h.last_run)}${next != null ? ` · next in ~${next || 1} min` : ""} · ${D.totals.listings_24h} new listings today`;
+  const s = D.tracker.summary, m = $("#meter");
+  if (s.limit) {
+    const pct = Math.min(100, s.pct || 0);
+    m.className = "meter" + (s.pct >= 100 ? " over" : s.pct >= 80 ? " warn" : "");
+    m.innerHTML = `<div class="lbl"><span>Q${s.quarter} limit</span><span class="num">${zl(s.revenue)} / ${zl(s.limit)}</span></div>
+      <div class="bar"><div class="fill" style="width:${pct}%"></div></div>`;
+  } else m.innerHTML = `<div class="lbl"><span>Quarter limit for ${s.year} not set</span></div>`;
+  const n = L().filter(l => l.deal && l.status === "active" && fb(l) !== "bad" && !bought(l)).length;
+  $("#dealCount").textContent = n || ""; $("#dealCount").classList.toggle("hidden", !n);
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false"));
+}
+
+/* ───────────── views ───────────── */
+function insideLine(l) { return (l.components || []).map(c => `<span>${c.qty > 1 ? c.qty + "× " : ""}${esc(c.name)}</span>`).join(""); }
+function chipsFor(l) {
+  const c = [];
+  if (l.watch) c.push(`<span class="chip">${esc(l.watch)}</span>`);
+  c.push(`<span class="chip">${esc(l.city || "?")}${l.km != null ? ` · ${l.km} km` : ""}</span>`);
+  c.push(`<span class="chip">posted ${ago(l.created)}</span>`);
+  if (l.bought_olx) c.push(`<span class="chip r">bought by someone via OLX Delivery</span>`);
+  else if (l.status !== "active") c.push(`<span class="chip r">listing gone</span>`);
+  else if (l.delivery) c.push(`<span class="chip">OLX Delivery</span>`);
+  if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
+  if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
+  if (l.scam_risk && l.scam_risk !== "low") c.push(`<span class="chip r">scam risk ${l.scam_risk}</span>`);
+  if (bought(l)) c.push(`<span class="chip g">in your stock</span>`);
+  return c.join("");
+}
+function tagHtml(l, big = false) {
+  const p = l.profit ?? 0;
+  return `<div class="tag${p < 0 ? " neg" : ""}${big ? " big" : ""}"><span class="s">profit if resold</span><span class="v num">${signed(p)}</span><span class="s">${(l.margin ?? 0).toFixed(0)}% on ${zl(l.buy_cost)}</span></div>`;
+}
+function fbButtons(l) {
+  const k = fb(l);
+  return `<button class="btn icon ${k === "good" ? "on" : ""}" data-fb="good" data-id="${l.id}" title="Good find — show more like this" aria-label="Good find">👍</button>
+    <button class="btn icon ${k === "bad" ? "on-bad" : ""}" data-fb="bad" data-id="${l.id}" title="Not worth it — be pickier for this search" aria-label="Not worth it">👎</button>`;
+}
+function dealRow(l) {
+  const ph = (l.photos || [])[0];
+  return `<article class="deal ${l.status !== "active" ? "gone" : ""}">
+    <button class="thumb" data-open="${l.id}" style="${ph ? `background-image:url('${esc(ph)}')` : ""}" aria-label="Show details">${(l.photos || []).length > 1 ? `<span class="n">${l.photos.length}</span>` : ""}</button>
+    <div class="mid">
+      <button class="title" data-open="${l.id}">${esc(l.title)}</button>
+      <div class="inside">${insideLine(l)}</div>
+      <div class="chips">${chipsFor(l)}</div>
+    </div>
+    <div class="right">
+      ${tagHtml(l)}
+      <div class="prices">asking <b class="num">${zl(l.price)}</b>${l.negotiable ? " · negotiable" : ""}<br>worth ${zl(l.value)} · resell ~${zl(l.resale)}</div>
+      <div class="actions">
+        <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on OLX</a>
+        ${bought(l) ? "" : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
+        ${fbButtons(l)}
+      </div>
+    </div></article>`;
+}
+function watchOptions(sel) {
+  return `<option value="">All searches</option>` + D.watches.map(w => `<option value="${w.id}" ${String(sel) === String(w.id) ? "selected" : ""}>${esc(w.name)}</option>`).join("");
+}
+function viewDeals() {
+  let rows = L().filter(l => l.deal && !bought(l));   // bought ones live in My flips
+  if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
+  if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
+  if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
+  if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
+  const key = {profit: l => -(l.profit ?? 0), newest: l => -new Date(l.first_seen), margin: l => -(l.margin ?? 0), close: l => l.km ?? 1e9}[ui.sort];
+  rows.sort((a, b) => key(a) - key(b));
+  const h = D.health;
+  return `<div class="head"><div><h2>Worth buying</h2>
+      <p>${rows.length ? `${rows.length} listing${rows.length > 1 ? "s" : ""} priced below what you could resell for. Best first.` : ""}</p></div></div>
+    <div class="filters">
+      <input type="search" id="fq" placeholder="Search titles, items, cities" value="${esc(ui.q)}" aria-label="Search">
+      <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
+      <select id="fs" aria-label="Sort">
+        ${[["profit","Highest profit"],["newest","Newest"],["margin","Best margin"],["close","Closest to you"]].map(([k, t]) => `<option value="${k}" ${ui.sort === k ? "selected" : ""}>${t}</option>`).join("")}
+      </select>
+      <label class="chk"><input type="checkbox" id="fg" ${ui.hideGone ? "checked" : ""}> Only still available</label>
+      <label class="chk"><input type="checkbox" id="fb" ${ui.hideBad ? "checked" : ""}> Hide 👎</label>
+    </div>
+    ${rows.length ? `<div class="deals">${rows.map(dealRow).join("")}</div>` :
+      `<div class="empty"><b>No deals right now</b>${D.totals.observations < 200 ? "The bot is still learning prices — the first deals usually show up within a day." :
+        `It checks ${D.watches.filter(w => w.enabled).length} searches every ${D.interval_min} minutes and e-mails you when something good appears.`}${h.waiting ? `<br>${h.waiting} listings are waiting for analysis.` : ""}</div>`}`;
+}
+function viewListings() {
+  let rows = L().slice();
+  if (ui.lfilter === "near") rows = rows.filter(l => !l.deal && (l.profit ?? -1e9) > -0.15 * (l.buy_cost || 1));
+  if (ui.lfilter === "deals") rows = rows.filter(l => l.deal);
+  if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
+  if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => l.title.toLowerCase().includes(q)); }
+  const shown = rows.slice(0, 400);
+  return `<div class="head"><div><h2>Everything analysed</h2><p>Last 3 days, newest first. Click a row for the full breakdown.</p></div></div>
+    <div class="filters">
+      <input type="search" id="fq" placeholder="Search titles" value="${esc(ui.q)}" aria-label="Search">
+      <select id="fw" aria-label="Search">${watchOptions(ui.watch)}</select>
+      <select id="fl" aria-label="Show">${[["all","All"],["deals","Deals only"],["near","Almost deals"]].map(([k, t]) => `<option value="${k}" ${ui.lfilter === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+    </div>
+    ${shown.length ? `<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th><th class="hide-m">Verdict</th><th class="hide-m">Seen</th></tr></thead><tbody>
+    ${shown.map(l => `<tr class="click" data-open="${l.id}"><td><span class="mini" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ""}"></span></td>
+      <td>${esc(l.title)}<div class="small muted">${esc(l.watch || "")} · ${esc(l.city || "")}</div></td>
+      <td class="r num">${zl(l.price)}</td><td class="r num hide-m">${zl(l.value)}</td>
+      <td class="r num ${l.profit >= 0 ? "pos" : "neg"}">${signed(l.profit)}</td>
+      <td class="hide-m small">${l.deal ? `<span class="chip g">deal</span>` : esc((l.reasons || [])[0] || "")}</td>
+      <td class="hide-m small muted">${ago(l.first_seen)}</td></tr>`).join("")}</tbody></table></div>` :
+      `<div class="empty"><b>Nothing here yet</b>Listings appear after the bot's next check.</div>`}`;
+}
+function viewFlips() {
+  const T = D.tracker, s = T.summary, yr = String(s.year), Y = s.years[yr] || {};
+  const pct = s.limit ? Math.min(100, s.pct) : 0;
+  const cls = s.pct >= 100 ? "over" : s.pct >= 80 ? "warn" : "";
+  const inv = T.inventory || [];
+  const invValue = inv.reduce((a, i) => a + (i.est_resale_now || 0), 0), invCost = inv.reduce((a, i) => a + i.cost, 0);
+  const years = Object.keys(s.years).sort().reverse();
+  return `<div class="head"><div><h2>My flips</h2><p>What you bought, what you sold, and how close you are to the limit for działalność nierejestrowana.</p></div>
+      <div class="actions"><button class="btn primary" data-act="sale">Add sale</button><button class="btn" data-act="purchase">Add purchase</button><button class="btn" data-act="expense">Add cost</button></div></div>
+    <div class="grid2">
+      <section class="panel">
+        <h3>Q${s.quarter} ${s.year} revenue limit</h3>
+        ${s.limit ? `<div class="q-big"><div><div class="q-num num">${zl2(s.revenue)}</div><div class="muted small">of ${zl2(s.limit)} · ${s.pct.toFixed(0)}%</div></div>
+          <div><div class="num" style="font:700 20px var(--display)">${zl2(Math.max(0, s.remaining))}</div><div class="muted small">left · ${s.days_left} days until ${dayFmt(s.quarter_end)}</div></div></div>
+          <div class="q-bar ${cls}"><div class="fill" style="width:${pct}%"></div><span class="m80" title="80%"></span></div>
+          <p class="small muted" style="margin:0">Counts full sale prices (revenue), not profit. Above the limit you must register a business within 7 days.</p>
+          <div class="qs">${(Y.quarters || []).map(q => `<div class="${q.q === s.quarter ? "cur" : ""}"><b>Q${q.q}</b><br><span class="num">${zl(q.revenue)}</span></div>`).join("")}</div>`
+          : `<p class="muted">No limit configured for ${s.year}. Add it under <code>tax.quarterly_limit_pln</code> in config.yaml.</p>`}
+      </section>
+      <section class="panel">
+        <h3>${yr} for PIT-36</h3>
+        <div class="kv">
+          <div>Revenue (${Y.n_sales || 0} sales)</div><div>${zl2(Y.revenue)}</div>
+          <div>Cost of items sold</div><div>${minus(Y.goods)}</div>
+          <div>Fees</div><div>${minus(Y.fees)}</div>
+          <div>Other costs</div><div>${minus((Y.expenses || 0) + (Y.written_off || 0))}</div>
+          <div class="tot">Income (dochód)</div><div class="tot">${zl2(Y.income)}</div>
+          <div class="muted">Tax at 12% (approx.)</div><div class="muted">${zl2(Math.max(0, (Y.income || 0) * 0.12))}</div>
+        </div>
+        <div class="actions" style="justify-content:flex-start;margin-top:12px">
+          <select id="expYear" aria-label="Year">${years.map(y => `<option>${y}</option>`).join("")}</select>
+          <button class="btn" data-act="csv-sales">Sales record (CSV)</button>
+          <button class="btn" data-act="csv-costs">Costs (CSV)</button>
+        </div>
+        <p class="small muted" style="margin:8px 0 0">The sales CSV is your uproszczona ewidencja sprzedaży. Confirm tax details with KIS.</p>
+      </section>
+    </div>
+    <section class="sec" style="margin-top:22px"><div class="head"><div><h3 style="margin:0">In stock</h3><p>${inv.length ? `${inv.length} item${inv.length > 1 ? "s" : ""} · cost ${zl(invCost)} · resell today for ~${zl(invValue)}` : "Items you bought and haven't sold yet."}</p></div></div>
+      ${inv.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Item</th><th class="hide-m">Bought</th><th class="r">Cost</th><th class="r">Resell now</th><th class="r">Profit now</th><th></th></tr></thead><tbody>
+      ${inv.map(i => `<tr><td>${esc(i.title)}<div class="small muted">${i.days_held} days in stock${i.est_resale_at_buy ? ` · expected ${zl(i.est_resale_at_buy)} when bought` : ""}</div></td>
+        <td class="hide-m">${dayFmt(i.bought_on)}</td><td class="r num">${zl(i.cost)}</td><td class="r num">${zl(i.est_resale_now)}</td>
+        <td class="r num ${i.est_profit_now >= 0 ? "pos" : "neg"}">${signed(i.est_profit_now)}</td>
+        <td class="r"><button class="btn good" data-sell="${i.id}">Sold it</button> <button class="btn ghost" data-edit="purchases:${i.id}" aria-label="Edit">Edit</button></td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty"><b>Nothing in stock</b>When you buy a deal, press “I bought it” (in the e-mail or here) and it lands here.</div>`}
+    </section>
+    <section class="sec" style="margin-top:22px"><h3>Sales</h3>${recordsTable("sales", T.sales, [["sold_on", "Date", dayFmt], ["title", "Item"], ["amount", "Price", zl2, "r"], ["fees", "Fees", zl2, "r hide-m"], ["platform", "Where", null, "hide-m"]], "No sales recorded yet.")}</section>
+    <section class="sec" style="margin-top:22px"><h3>Purchases</h3>${recordsTable("purchases", T.purchases, [["bought_on", "Date", dayFmt], ["title", "Item"], ["price", "Price", zl2, "r"], ["shipping", "Shipping", zl2, "r hide-m"], ["status", "Status", v => ({holding: "in stock", sold: "sold", written_off: "written off"}[v] || v), "hide-m"]], "No purchases yet.")}</section>
+    <section class="sec" style="margin-top:22px"><h3>Other costs</h3>${recordsTable("expenses", T.expenses, [["spent_on", "Date", dayFmt], ["title", "What"], ["amount", "Amount", zl2, "r"]], "Packaging, fees, tools — anything you spend for reselling.")}</section>`;
+}
+function recordsTable(table, rows, cols, empty) {
+  if (!rows || !rows.length) return `<div class="empty" style="padding:18px">${empty}</div>`;
+  return `<div class="tablewrap"><table class="t"><thead><tr>${cols.map(c => `<th class="${c[3] || ""}">${c[1]}</th>`).join("")}<th></th></tr></thead><tbody>
+    ${rows.slice(0, 200).map(r => `<tr>${cols.map(c => `<td class="${c[3] || ""} ${c[3] && c[3].includes("r") ? "num" : ""}">${c[2] ? c[2](r[c[0]]) : esc(r[c[0]])}</td>`).join("")}
+      <td class="r"><button class="btn ghost" data-edit="${table}:${r.id}">Edit</button></td></tr>`).join("")}</tbody></table></div>`;
+}
+function viewPrices() {
+  let rows = D.prices.slice();
+  if (ui.ptext) { const q = ui.ptext.toLowerCase(); rows = rows.filter(p => p.name.toLowerCase().includes(q)); }
+  const cm = D.condition_multipliers;
+  return `<div class="head"><div><h2>Price guide</h2><p>What the bot has learned from ${D.totals.observations.toLocaleString("pl-PL")} prices and ${D.totals.sold.toLocaleString("pl-PL")} detected sales (${D.totals.sold_olx} via OLX Delivery). Typical used prices on OLX.</p></div></div>
+    <div class="filters"><input type="search" id="pq" placeholder="Find an item, e.g. switch oled" value="${esc(ui.ptext)}" aria-label="Find item"></div>
+    ${rows.length ? `<div class="tablewrap"><table class="t"><thead><tr><th>Item</th><th class="r">Like new</th><th class="r">Good</th><th class="r">Fair</th><th class="r hide-m">Data</th><th class="hide-m">30-day trend</th></tr></thead><tbody>
+    ${rows.slice(0, 400).map(p => `<tr><td>${esc(p.name)}</td><td class="r num">${zl(p.like_new)}</td><td class="r num"><b>${zl(p.good)}</b></td><td class="r num">${zl(p.fair)}</td>
+      <td class="r hide-m small"><span class="dot ${p.confidence}"></span>${p.n_obs} prices${p.n_sold ? `, ${p.n_sold} sold` : ""}</td>
+      <td class="hide-m small ${p.trend_30d_pct > 0 ? "pos" : p.trend_30d_pct < 0 ? "neg" : "muted"}">${p.trend_30d_pct == null ? "not enough data" : (p.trend_30d_pct > 0 ? "▲ +" : "▼ ") + p.trend_30d_pct + "%"}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="small muted">Learned condition factors: like new ×${cm.like_new}, fair ×${cm.fair}, poor ×${cm.poor}, for parts ×${cm.for_parts}. Resale calibrated from your sales: ×${D.resale_calibration}.</p>` :
+    `<div class="empty"><b>No prices yet</b>The guide fills up as the bot reads listings.</div>`}`;
+}
+function viewSearches() {
+  return `<div class="head"><div><h2>Searches</h2><p>What the bot checks every ${D.interval_min} minutes. A price range keeps out cheap accessories and saves AI cost.</p></div>
+      <button class="btn primary" data-act="watch-add">Add search</button></div>
+    <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r">Price range</th><th class="r">New / 24 h</th><th class="r">Deals / 7 d</th><th class="hide-m">Status</th><th></th></tr></thead><tbody>
+    ${D.watches.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
+      <td class="r num">${w.min || w.max ? `${zl(w.min || 0)} – ${w.max ? zl(w.max) : "∞"}` : "any"}</td>
+      <td class="r num">${w.new_24h}</td><td class="r num">${w.deals_7d}</td>
+      <td class="hide-m small">${!w.enabled ? "paused" : w.failing ? `<span class="neg">OLX errors</span>` : w.learning ? "learning prices" : `checked ${ago(w.last_run)}`}${w.margin_adj ? `<div class="muted">bar ${w.margin_adj > 0 ? "+" : ""}${w.margin_adj}% from your 👍/👎</div>` : ""}</td>
+      <td class="r" style="white-space:nowrap"><button class="btn ${w.enabled ? "" : "good"}" data-wtoggle="${w.id}">${w.enabled ? "Pause" : "Turn on"}</button>
+        <button class="btn ghost" data-wedit="${w.id}">Edit</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+function viewSettings() {
+  const s = D.settings, h = D.health;
+  const f = (k, label, help, attrs = "") => `<label class="field"><span>${label}</span><input type="number" name="${k}" value="${s[k] ?? ""}" ${attrs}><span class="small">${help}</span></label>`;
+  return `<div class="head"><div><h2>Settings</h2><p>Changes apply within 1–2 minutes.</p></div></div>
+  <div class="grid2">
+    <form class="panel" id="setForm">
+      <h3>What counts as a deal</h3>
+      <div class="row2">${f("profit", "Minimum profit (zł)", "After shipping and resale discount.", "min=0 step=10")}${f("margin", "Minimum margin (%)", "Profit ÷ what you pay.", "min=0 step=1")}</div>
+      <div class="row2">${f("strong", "“Hot deal” above (zł)", "Marked 🔥 in e-mails.", "min=0 step=50")}
+        <label class="field"><span>Maximum scam risk</span><select name="max_risk">${["low", "medium", "high"].map(r => `<option ${s.max_risk === r ? "selected" : ""}>${r}</option>`).join("")}</select><span class="small">Riskier listings are never alerted.</span></label></div>
+      <h3 style="margin-top:8px">Costs & resale</h3>
+      <div class="row2">${f("shipping", "Buying costs (zł)", "Shipping + buyer protection per purchase.", "min=0 step=1")}${f("sell_fee", "Selling fee (%)", "0 on OLX, ~10 on Allegro.", "min=0 step=0.5")}</div>
+      ${f("quick_sale", "Resale factor", "Resell price = typical price × this (0.93 sells within days).", "min=0.5 max=1.2 step=0.01")}
+      <h3 style="margin-top:8px">E-mail</h3>
+      <label class="chk" style="padding:0"><input type="checkbox" name="deal_emails" ${s.deal_emails ? "checked" : ""}> E-mail me each new deal</label><br>
+      <label class="chk" style="padding:0;margin-top:6px"><input type="checkbox" name="digest" ${s.digest ? "checked" : ""}> Evening summary at</label>
+      <input type="number" name="digest_hour" value="${s.digest_hour}" min="0" max="23" style="width:70px"> :00
+      <h3 style="margin-top:14px">AI budget</h3>
+      ${f("budget", "Listings analysed per day (max)", `Today: ${h.analysed_today} of ${h.budget}. Cost today $${h.ai_cost_today}, this month $${h.ai_cost_month}.`, "min=50 step=50")}
+      <div class="dlg-actions" style="justify-content:flex-start"><button class="btn primary" type="submit">Save settings</button>
+        <button class="btn" type="button" data-act="test-email">Send test e-mail</button></div>
+    </form>
+    <div>
+      <section class="panel"><h3>Bot status</h3>
+        <div class="kv"><div>Last check</div><div>${ago(h.last_run)}</div><div>Searching</div><div>${D.paused ? "paused" : "on"}</div>
+          <div>E-mail</div><div>${D.email_on ? "on" : `<span class="neg">not set up</span>`}</div>
+          <div>Waiting for analysis</div><div>${h.waiting}</div><div>OLX</div><div>${h.olx_fail_streak ? `<span class="neg">${h.olx_fail_streak} failed checks</span>` : "ok"}</div></div>
+        <div class="dlg-actions" style="justify-content:flex-start"><button class="btn" data-act="pause">${D.paused ? "Resume searching" : "Pause all searching"}</button></div>
+        ${(h.last_errors || []).length ? `<p class="small neg" style="margin-top:8px">Last check problems: ${esc(h.last_errors.join("; "))}</p>` : ""}
+      </section>
+      <section class="panel" style="margin-top:12px"><h3>Messages from the bot</h3>
+        ${(D.notices || []).length ? D.notices.slice(0, 8).map(n => `<p class="small" style="margin:0 0 8px"><b>${esc(n.title)}</b> · <span class="muted">${ago(n.at)}</span><br>${esc(n.text)}</p>`).join("") : `<p class="muted small">No problems reported.</p>`}
+      </section>
+      <section class="panel" style="margin-top:12px"><h3>Connection</h3>
+        <p class="small muted">Repository <b>${esc(session.repo || "preview")}</b> · ${session.token ? "changes enabled" : "read-only (no GitHub token)"}</p>
+        <div class="dlg-actions" style="justify-content:flex-start"><button class="btn" data-act="reconnect">Change password or token</button><button class="btn ghost" data-act="logout">Forget this device</button></div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function render() {
+  if (!D) return;
+  renderHeader();
+  const v = {deals: viewDeals, listings: viewListings, flips: viewFlips, prices: viewPrices, searches: viewSearches, settings: viewSettings}[tab];
+  const m = $("#main"), y = window.scrollY, active = document.activeElement && document.activeElement.id;
+  m.innerHTML = v();
+  if (active && $("#" + active)) { const el = $("#" + active); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
+  window.scrollTo(0, y);
+}
+
+/* ───────────── drawer ───────────── */
+function openListing(id) {
+  const l = byId(id);
+  if (!l) { toast("That listing is no longer in the bot's memory.", true); return; }
+  const comps = (l.components || []).map(c => `<tr><td>${c.qty > 1 ? c.qty + "× " : ""}${esc(c.name)}<div class="small muted">${COND[c.condition] || c.condition}${c.notes ? " · " + esc(c.notes) : ""}</div></td>
+    <td class="r num"><b>${c.unit_value == null ? "?" : zl(c.value)}</b><div class="small muted"><span class="dot ${c.confidence}"></span>${c.n_obs ? c.n_obs + " prices" : "AI estimate"}${c.n_sold ? `, ${c.n_sold} sold` : ""}</div></td></tr>`).join("");
+  const list = (t, arr) => arr && arr.length ? `<p><b>${t}:</b> ${esc(arr.join("; "))}</p>` : "";
+  $("#drawer").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+      <div class="small muted">${esc(l.watch || "")} · seen ${ago(l.first_seen)}</div>
+      <button class="btn ghost" data-close aria-label="Close">Close</button></div>
+    <h2 style="margin-top:6px">${esc(l.title)}</h2>
+    ${l.photos.length ? `<div class="gallery">${l.photos.map(p => `<img src="${esc(p)}" alt="" loading="lazy">`).join("")}</div>` : ""}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
+      <div><div class="small muted">Asking</div><div class="num" style="font:800 28px var(--display)">${zl(l.price)}</div>
+        <div class="small muted">${l.negotiable ? "negotiable · " : ""}worth ${zl(l.value)} · ${l.below > 0 ? Math.round(l.below) + "% below value" : "at/above value"}</div></div>
+      ${tagHtml(l, true)}
+    </div>
+    <div class="actions" style="justify-content:flex-start">
+      <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on OLX</a>
+      ${bought(l) ? `<span class="chip g">in your stock</span>` : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
+      ${fbButtons(l)}
+      <button class="btn ${fb(l) === "wrong" ? "on-bad" : ""}" data-fb="wrong" data-id="${l.id}" title="The valuation is wrong — don't learn from this listing">Valuation is wrong</button>
+    </div>
+    <div class="sec"><h4>What's included and what it's worth</h4>
+      <table class="t"><tbody>${comps}</tbody></table>
+      <p class="small muted" style="margin-top:6px">You pay ${zl(l.buy_cost)} incl. shipping · resell for ~${zl(l.resale)} · profit ${signed(l.profit)} (${(l.margin ?? 0).toFixed(0)}%).</p></div>
+    <div class="sec"><h4>${l.deal ? "Why it's a deal" : "Why it's not a deal"}</h4>
+      ${l.deal ? `<p>${l.strong ? "🔥 " : ""}Asking price is ${Math.round(l.below)}% below the learned market value.</p>` : `<p>${esc((l.reasons || []).join(", ") || "–")}</p>`}
+      ${l.verified ? `<p><b>Second check:</b> ${esc(l.verified)} — ${esc(l.verify_reason || "")}</p>` : ""}</div>
+    <div class="sec"><h4>Condition & risks</h4>
+      ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}${list("Defects", l.defects)}${list("Watch out", l.flags)}${list("Unclear", l.missing)}
+      ${l.photo_notes ? `<p><b>Photos:</b> ${esc(l.photo_notes)}</p>` : ""}${list("Ask the seller", l.tips)}
+      <p class="small muted">Scam risk ${esc(l.scam_risk || "?")} · ${l.business ? "business" : "private"} seller${l.seller_since ? ", on OLX since " + esc(l.seller_since) : ""} · ${esc(l.city || "")}${l.region ? ", " + esc(l.region) : ""}${l.km != null ? ` (${l.km} km)` : ""}${l.delivery ? " · OLX Delivery" : ""}${l.bought_olx ? " · <span class='neg'>someone bought it via OLX Delivery</span>" : ""}</p></div>
+    ${l.description ? `<div class="sec"><h4>Seller's description</h4><p class="small" style="white-space:pre-wrap">${esc(l.description)}</p></div>` : ""}`;
+  $("#drawerWrap").classList.remove("hidden");
+  $("#drawer").querySelector("[data-close]").focus();
+}
+function closeDrawer() { $("#drawerWrap").classList.add("hidden"); if (location.hash.startsWith("#listing")) history.replaceState(null, "", location.pathname + location.search); }
+
+/* ───────────── dialogs ───────────── */
+function dialog(title, fields, submitLabel, onSubmit, extraBtn) {
+  const dlg = $("#dlg"), form = $("#dlgForm");
+  form.innerHTML = `<h3>${title}</h3>${fields}<div class="dlg-actions">${extraBtn || ""}<button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${submitLabel}</button></div>`;
+  form.onsubmit = async ev => {
+    const btn = ev.submitter;
+    if (!btn || btn.value === "cancel") return;
+    if (btn.value === "delete") { ev.preventDefault(); dlg.close(); await extraBtn.onDelete(); return; }
+    ev.preventDefault();
+    const fd = Object.fromEntries(new FormData(form).entries());
+    dlg.close(); await onSubmit(fd);
+  };
+  dlg.showModal();
+  const first = form.querySelector("input,select"); if (first) first.focus();
+}
+const inp = (name, label, val = "", type = "text", extra = "") => `<label class="field"><span>${label}</span><input type="${type}" name="${name}" value="${esc(val)}" ${extra}></label>`;
+const money = (name, label, val = "", req = false) => inp(name, label, val, "number", `step="0.01" min="0" inputmode="decimal" ${req ? "required" : ""}`);
+function buyDialog(listingId) {
+  const l = listingId ? byId(listingId) : null;
+  dialog(l ? "Add to your stock" : "Add a purchase",
+    (l ? `<p class="small muted" style="margin-top:-4px">${esc(l.title)}</p>` : inp("title", "What did you buy?", "", "text", "required")) +
+    `<div class="row2">${money("price", "Price paid (zł)", l ? l.price : "", true)}${money("shipping", "Shipping & fees (zł)", l ? D.settings.shipping : 0)}</div>
+     <div class="row2">${inp("date", "Date", todayISO(), "date", "required")}${money("other_costs", "Other costs (zł)", 0)}</div>
+     ${inp("note", "Note (optional)")}`,
+    "Add to stock", fd => send({type: "buy", listing_id: l ? l.id : null, title: fd.title, price: fd.price, shipping: fd.shipping, other_costs: fd.other_costs, date: fd.date, note: fd.note}, "Purchase"));
+}
+function sellDialog(purchaseId) {
+  const p = purchaseId ? D.tracker.inventory.find(i => i.id === purchaseId) : null;
+  dialog(p ? "Record the sale" : "Add a sale",
+    (p ? `<p class="small muted" style="margin-top:-4px">${esc(p.title)} · cost ${zl(p.cost)}${p.est_resale_now ? ` · expected ~${zl(p.est_resale_now)}` : ""}</p>` : inp("title", "What did you sell?", "", "text", "required")) +
+    `<div class="row2">${money("amount", "Sale price (zł)", p && p.est_resale_now ? Math.round(p.est_resale_now) : "", true)}${money("fees", "Fees you paid (zł)", 0)}</div>
+     <div class="row2">${inp("date", "Date", todayISO(), "date", "required")}${inp("platform", "Where", "OLX")}</div>${inp("note", "Note (optional)")}
+     <p class="small muted">The full sale price counts toward your quarter limit (${zl(D.tracker.summary.remaining)} left).</p>`,
+    "Record sale", fd => send({type: "sell", purchase_id: p ? p.id : null, title: fd.title, amount: fd.amount, fees: fd.fees, date: fd.date, platform: fd.platform, note: fd.note}, "Sale"));
+}
+function expenseDialog() {
+  dialog("Add a cost", inp("title", "What for?", "", "text", "required placeholder='Packaging, courier, cleaning kit…'") +
+    `<div class="row2">${money("amount", "Amount (zł)", "", true)}${inp("date", "Date", todayISO(), "date", "required")}</div>${inp("note", "Note (optional)")}`,
+    "Add cost", fd => send({type: "expense", ...fd}, "Cost"));
+}
+function editDialog(table, id) {
+  const src = {sales: D.tracker.sales, purchases: D.tracker.purchases, expenses: D.tracker.expenses}[table];
+  const r = src.find(x => x.id === id); if (!r) return;
+  const spec = {
+    sales: inp("title", "Item", r.title) + `<div class="row2">${money("amount", "Sale price (zł)", r.amount, true)}${money("fees", "Fees (zł)", r.fees)}</div><div class="row2">${inp("sold_on", "Date", r.sold_on, "date")}${inp("platform", "Where", r.platform || "")}</div>${inp("note", "Note", r.note || "")}`,
+    purchases: inp("title", "Item", r.title) + `<div class="row2">${money("price", "Price (zł)", r.price, true)}${money("shipping", "Shipping (zł)", r.shipping)}</div><div class="row2">${inp("bought_on", "Date", r.bought_on, "date")}${money("other_costs", "Other costs (zł)", r.other_costs)}</div>
+      <label class="field"><span>Status</span><select name="status">${[["holding", "in stock"], ["sold", "sold"], ["written_off", "written off (broken/lost)"]].map(([k, t]) => `<option value="${k}" ${r.status === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>${inp("note", "Note", r.note || "")}`,
+    expenses: inp("title", "What for?", r.title) + `<div class="row2">${money("amount", "Amount (zł)", r.amount, true)}${inp("spent_on", "Date", r.spent_on, "date")}</div>${inp("note", "Note", r.note || "")}`,
+  }[table];
+  const del = `<button class="btn ghost" value="delete" formnovalidate style="margin-right:auto;color:var(--risk)">Delete</button>`;
+  const delObj = Object.assign(new String(del), {onDelete: () => confirm("Delete this record?") && send({type: "delete", table, id}, "Delete")});
+  dialog("Edit", spec, "Save", fd => send({type: "update", table, id, fields: fd}, "Edit"), delObj);
+}
+function watchDialog(w) {
+  dialog(w ? "Edit search" : "Add a search",
+    inp("query", "Search for (as you'd type on OLX)", w ? w.query : "", "text", "required placeholder='nintendo switch lite'") +
+    inp("name", "Name (optional)", w ? w.name : "") +
+    `<div class="row2">${money("min", "Minimum price (zł)", w ? w.min ?? "" : "")}${money("max", "Maximum price (zł)", w ? w.max ?? "" : "")}</div>
+     <p class="small muted">Tip: a minimum price skips cases, cables and accessories. A new search first learns prices for one check, then starts alerting.</p>`,
+    w ? "Save" : "Add search",
+    fd => w ? send({type: "watch_update", id: w.id, query: fd.query, name: fd.name, min: fd.min, max: fd.max}, "Search") : send({type: "watch_add", ...fd}, "New search"),
+    w ? Object.assign(new String(`<button class="btn ghost" value="delete" formnovalidate style="margin-right:auto;color:var(--risk)">Remove</button>`), {onDelete: () => confirm(`Remove “${w.name}”? Learned prices are kept.`) && send({type: "watch_remove", id: w.id}, "Remove search")}) : "");
+}
+
+/* ───────────── CSV exports (Polish, ready for the tax office / spreadsheet) ───────────── */
+function downloadCSV(name, rows) {
+  const csv = "﻿" + rows.map(r => r.map(v => { const s = String(v ?? ""); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(";")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const plNum = v => Number(v || 0).toFixed(2).replace(".", ",");
+function csvSales(year) {
+  const rows = D.tracker.sales.filter(s => s.sold_on.startsWith(year)).sort((a, b) => a.sold_on.localeCompare(b.sold_on) || a.id - b.id);
+  const out = [["Lp.", "Data sprzedaży", "Opis", "Kwota przychodu (zł)", "Kwartał", "Przychód narastająco w kwartale (zł)"]];
+  let q = 0, acc = 0;
+  rows.forEach((s, i) => { const qq = Math.floor((+s.sold_on.slice(5, 7) - 1) / 3) + 1; if (qq !== q) { q = qq; acc = 0; }
+    acc += s.amount; out.push([i + 1, s.sold_on, s.title, plNum(s.amount), "Q" + qq, plNum(acc)]); });
+  out.push([], ["", "", "Razem", plNum(rows.reduce((a, s) => a + s.amount, 0))]);
+  downloadCSV(`ewidencja-sprzedazy-${year}.csv`, out);
+}
+function csvCosts(year) {
+  const T = D.tracker, out = [["Lp.", "Data", "Opis", "Rodzaj", "Kwota (zł)"]]; let n = 0, tot = 0;
+  const soldIds = new Set(T.sales.filter(s => s.sold_on.startsWith(year) && s.purchase_id).map(s => s.purchase_id));
+  const add = (d, t, k, v) => { if (!v) return; out.push([++n, d, t, k, plNum(v)]); tot += +v; };
+  T.purchases.filter(p => soldIds.has(p.id)).forEach(p => add(p.bought_on, p.title, "zakup towaru (sprzedany w " + year + ")", p.price + p.shipping + p.other_costs));
+  T.purchases.filter(p => p.status === "written_off" && p.bought_on.startsWith(year)).forEach(p => add(p.bought_on, p.title, "zakup towaru (strata)", p.price + p.shipping + p.other_costs));
+  T.sales.filter(s => s.sold_on.startsWith(year)).forEach(s => add(s.sold_on, s.title, "opłaty przy sprzedaży", s.fees));
+  T.expenses.filter(e => e.spent_on.startsWith(year)).forEach(e => add(e.spent_on, e.title, "inne koszty", e.amount));
+  out.push([], ["", "", "Razem koszty", "", plNum(tot)]);
+  downloadCSV(`koszty-${year}.csv`, out);
+}
+
+/* ───────────── events ───────────── */
+document.addEventListener("click", async ev => {
+  const t = ev.target.closest("button, [data-open], [data-close]");
+  if (!t) return;
+  const d = t.dataset;
+  if (d.tab) { tab = d.tab; history.replaceState(null, "", "#tab=" + tab); render(); window.scrollTo(0, 0); return; }
+  if (d.close !== undefined) { closeDrawer(); return; }
+  if (d.open) { openListing(+d.open); return; }
+  if (d.buy) { buyDialog(+d.buy); return; }
+  if (d.sell) { sellDialog(+d.sell); return; }
+  if (d.fb) { const l = byId(+d.id); const kind = fb(l) === d.fb ? null : d.fb; if (!kind) return;
+    if (await send({type: "feedback", listing_id: l.id, kind}, kind === "good" ? "👍" : kind === "bad" ? "👎" : "Wrong valuation") && !$("#drawerWrap").classList.contains("hidden")) openListing(l.id);
+    return; }
+  if (d.edit) { const [table, id] = d.edit.split(":"); editDialog(table, +id); return; }
+  if (d.wtoggle) { const w = D.watches.find(x => x.id === +d.wtoggle); send({type: "watch_update", id: w.id, enabled: !w.enabled}, w.enabled ? "Pause search" : "Turn on search"); return; }
+  if (d.wedit) { watchDialog(D.watches.find(x => x.id === +d.wedit)); return; }
+  if (t === $("#meter")) { tab = "flips"; render(); return; }
+  switch (d.act) {
+    case "sale": sellDialog(null); break;
+    case "purchase": buyDialog(null); break;
+    case "expense": expenseDialog(); break;
+    case "csv-sales": csvSales($("#expYear").value); break;
+    case "csv-costs": csvCosts($("#expYear").value); break;
+    case "watch-add": watchDialog(null); break;
+    case "test-email": send({type: "test_email"}, "Test e-mail"); break;
+    case "pause": send({type: "pause", paused: !D.paused}, D.paused ? "Resume" : "Pause"); break;
+    case "reconnect": showConnect(); break;
+    case "logout": store.del("session"); store.del("pending"); location.reload(); break;
+  }
+});
+document.addEventListener("input", ev => {
+  const id = ev.target.id;
+  if (id === "fq") { ui.q = ev.target.value; saveUi(); render(); }
+  if (id === "pq") { ui.ptext = ev.target.value; saveUi(); render(); }
+});
+document.addEventListener("change", ev => {
+  const id = ev.target.id;
+  if (id === "fw") ui.watch = ev.target.value;
+  else if (id === "fs") ui.sort = ev.target.value;
+  else if (id === "fl") ui.lfilter = ev.target.value;
+  else if (id === "fg") ui.hideGone = ev.target.checked;
+  else if (id === "fb") ui.hideBad = ev.target.checked;
+  else return;
+  saveUi(); render();
+});
+document.addEventListener("submit", ev => {
+  if (ev.target.id !== "setForm") return;
+  ev.preventDefault();
+  const f = ev.target, values = {};
+  for (const k of ["profit", "margin", "strong", "shipping", "sell_fee", "quick_sale", "budget", "digest_hour"]) if (f[k].value !== "") values[k] = +f[k].value;
+  values.max_risk = f.max_risk.value; values.deal_emails = f.deal_emails.checked; values.digest = f.digest.checked;
+  send({type: "settings", values}, "Settings");
+});
+document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("#drawerWrap").classList.contains("hidden")) closeDrawer(); });
+
+/* ───────────── routing (links from e-mails) ───────────── */
+function route() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("tab")) tab = h.get("tab");
+  render();
+  if (h.get("listing")) openListing(+h.get("listing"));
+  if (h.get("buy")) { const id = +h.get("buy"); if (byId(id)) { openListing(id); buyDialog(id); } }
+}
+window.addEventListener("hashchange", () => D && route());
+
+/* ───────────── start ───────────── */
+(function start() {
+  const saved = store.get("session", null);
+  if (params.get("data")) { session = {pass: params.get("pw") || "", token: null, repo: "preview"}; load(true); }
+  else if (saved && saved.pass) { session = saved; load(true); }
+  else showConnect();
+})();
+</script>
+</body>
+</html>
