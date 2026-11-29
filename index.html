@@ -134,6 +134,12 @@ table.t tr.click{cursor:pointer} table.t tr.click:hover td{background:var(--sunk
 .gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--sunk)}
 .gallery img:first-child{grid-column:1/-1;aspect-ratio:16/10}
 .sec{margin-top:16px}
+.bm{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border-radius:999px;background:var(--tag);color:var(--tag-ink);
+  font:700 16px var(--display);text-decoration:none;cursor:grab;border:2px dashed var(--tag-ink);user-select:none}
+.bm:active{cursor:grabbing}
+.howto{margin:12px 0 0;padding-left:20px}.howto li{margin:0 0 8px}
+.working{display:flex;gap:14px;align-items:center}.working .spin{flex:none}
+.stat{display:flex;gap:22px;flex-wrap:wrap;margin:6px 0 2px}.stat div b{display:block;font:800 22px/1.1 var(--display)}
 .sec h4{font:600 14px var(--body);margin:0 0 6px}
 .sec p{margin:0 0 4px;font-size:14px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
@@ -201,6 +207,7 @@ dialog form{padding:18px 20px}
   </div></header>
   <nav class="tabs"><div class="tabs-in" id="tabs">
     <button data-tab="deals">Deals<span class="count" id="dealCount"></span></button>
+    <button data-tab="analyze">Analyze a page</button>
     <button data-tab="listings">All listings</button>
     <button data-tab="flips">My flips</button>
     <button data-tab="prices">Price guide</button>
@@ -215,6 +222,7 @@ dialog form{padding:18px 20px}
 <div id="sync" class="sync hidden"><div class="spin"></div><span id="syncText"></span></div>
 <div id="toast" class="toast hidden" role="status"></div>
 
+<script src="grab.js"></script>
 <script>
 "use strict";
 /* ───────────── helpers ───────────── */
@@ -230,6 +238,8 @@ const ago = iso => { if (!iso) return "–"; const m = (Date.now() - new Date(is
 const dayFmt = d => d ? new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString("pl-PL") : "–";
 const todayISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const COND = {new:"new", like_new:"like new", good:"good", fair:"fair", poor:"poor", for_parts:"for parts"};
+const SITE = {olx: "OLX", al: "Allegro Lokalnie"};
+const siteName = l => SITE[l.site] || "OLX";
 const store = {
   get(k, d) { try { const v = localStorage.getItem("db_" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("db_" + k, JSON.stringify(v)); } catch {} },
@@ -371,6 +381,7 @@ async function load(first = false) {
     reconcile(); syncUi();
     $("#connect").classList.add("hidden"); $("#app").classList.remove("hidden");
     render(); if (first) route();
+    handleImport();
   } catch (e) {
     if (first || !D) { showConnect(e.message); return; }
     toast(e.message, true);
@@ -401,7 +412,8 @@ function bought(l) { return l.purchased || pendingBought(l.id); }
 function renderHeader() {
   const h = D.health || {};
   const next = h.last_run ? Math.max(0, D.interval_min - Math.round((Date.now() - new Date(h.last_run)) / 60000)) : null;
-  $("#status").textContent = D.paused ? "Paused · not checking OLX" :
+  $("#status").textContent = !D.auto_scan ? `Last analysis ${ago(h.last_run)} · ${D.totals.listings_24h} listings valued today` :
+    D.paused ? "Paused · not checking OLX" :
     `Checked ${ago(h.last_run)}${next != null ? ` · next in ~${next || 1} min` : ""} · ${D.totals.listings_24h} new listings today`;
   const s = D.tracker.summary, m = $("#meter");
   if (s.limit) {
@@ -424,7 +436,8 @@ function chipsFor(l) {
   c.push(`<span class="chip">posted ${ago(l.created)}</span>`);
   if (l.bought_olx) c.push(`<span class="chip r">bought by someone via OLX Delivery</span>`);
   else if (l.status !== "active") c.push(`<span class="chip r">listing gone</span>`);
-  else if (l.delivery) c.push(`<span class="chip">OLX Delivery</span>`);
+  else if (l.delivery) c.push(`<span class="chip">${l.site === "al" ? "delivery" : "OLX Delivery"}</span>`);
+  if (l.site === "al") c.push(`<span class="chip">Allegro Lokalnie</span>`);
   if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
   if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
   if (l.scam_risk && l.scam_risk !== "low") c.push(`<span class="chip r">scam risk ${l.scam_risk}</span>`);
@@ -453,7 +466,7 @@ function dealRow(l) {
       ${tagHtml(l)}
       <div class="prices">asking <b class="num">${zl(l.price)}</b>${l.negotiable ? " · negotiable" : ""}<br>worth ${zl(l.value)} · resell ~${zl(l.resale)}</div>
       <div class="actions">
-        <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on OLX</a>
+        <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>
         ${bought(l) ? "" : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
         ${fbButtons(l)}
       </div>
@@ -483,7 +496,8 @@ function viewDeals() {
       <label class="chk"><input type="checkbox" id="fb" ${ui.hideBad ? "checked" : ""}> Hide 👎</label>
     </div>
     ${rows.length ? `<div class="deals">${rows.map(dealRow).join("")}</div>` :
-      `<div class="empty"><b>No deals right now</b>${D.totals.observations < 200 ? "The bot is still learning prices — the first deals usually show up within a day." :
+      `<div class="empty"><b>No deals right now</b>${!D.auto_scan ? `Open a search on OLX or Allegro Lokalnie and click your <b style="display:inline;font:inherit">Analyze deals</b> bookmark. <button class="btn" data-tab="analyze" style="margin-top:10px">How it works</button>` :
+        D.totals.observations < 200 ? "The bot is still learning prices — the first deals usually show up within a day." :
         `It checks ${D.watches.filter(w => w.enabled).length} searches every ${D.interval_min} minutes and e-mails you when something good appears.`}${h.waiting ? `<br>${h.waiting} listings are waiting for analysis.` : ""}</div>`}`;
 }
 function viewListings() {
@@ -506,7 +520,7 @@ function viewListings() {
       <td class="r num ${l.profit >= 0 ? "pos" : "neg"}">${signed(l.profit)}</td>
       <td class="hide-m small">${l.deal ? `<span class="chip g">deal</span>` : esc((l.reasons || [])[0] || "")}</td>
       <td class="hide-m small muted">${ago(l.first_seen)}</td></tr>`).join("")}</tbody></table></div>` :
-      `<div class="empty"><b>Nothing here yet</b>Listings appear after the bot's next check.</div>`}`;
+      `<div class="empty"><b>Nothing here yet</b>${D.auto_scan ? "Listings appear after the bot's next check." : "Listings appear here after you analyze a page."}</div>`}`;
 }
 function viewFlips() {
   const T = D.tracker, s = T.summary, yr = String(s.year), Y = s.years[yr] || {};
@@ -577,8 +591,75 @@ function viewPrices() {
     <p class="small muted">Learned condition factors: like new ×${cm.like_new}, fair ×${cm.fair}, poor ×${cm.poor}, for parts ×${cm.for_parts}. Resale calibrated from your sales: ×${D.resale_calibration}.</p>` :
     `<div class="empty"><b>No prices yet</b>The guide fills up as the bot reads listings.</div>`}`;
 }
+/* ───────────── "Analyze this page" ───────────── */
+function bmKey() { let k = store.get("bmkey", null); if (!k) { k = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join(""); store.set("bmkey", k); } return k; }
+function bookmarkletHref() {
+  if (typeof dealBotGrab !== "function") return "#";
+  const dash = location.origin + location.pathname;
+  return "javascript:" + encodeURIComponent(`(${dealBotGrab.toString()})(${JSON.stringify(dash)},${JSON.stringify(bmKey())});void 0`);
+}
+const pendingAnalyze = () => pending.filter(p => p.cmd.type === "analyze");
+function miniRow(l) {
+  return `<tr><td><button data-open="${l.id}" style="all:unset;cursor:pointer;font-weight:600">${esc(l.title)}</button><div class="small muted">${insideLine(l).replace(/<\/?span>/g, " ") || "–"}</div></td>
+    <td class="r num">${zl(l.price)}</td><td class="r num hide-m">${zl(l.value)}</td><td class="r num ${(l.profit ?? 0) < 0 ? "neg" : ""}">${signed(l.profit)}</td></tr>`;
+}
+function viewAnalyze() {
+  const lp = D.last_page, wait = pendingAnalyze();
+  const steps = `<ol class="howto">
+      <li><b>Once:</b> drag the yellow button below onto your bookmarks bar (no bar? press <b>Ctrl+Shift+B</b>).</li>
+      <li>Open a search on <b>OLX</b> or <b>Allegro Lokalnie</b> (sort by newest), or open a single listing.</li>
+      <li>Click the bookmark. This dashboard opens and your bot values every listing on that page — about 1–2 minutes. Deals also arrive by e-mail.</li></ol>
+    <p style="margin:16px 0 6px"><a class="bm" href="${esc(bookmarkletHref())}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, then click it on an OLX page.')" title="Drag me to your bookmarks bar">📊 Analyze deals</a></p>
+    <p class="small muted">The bookmark reads only the page you have open and makes no requests to OLX or Allegro. Tip: analyzing a single listing reads its full description, which gives a sharper valuation than a search page.</p>`;
+  let result = "";
+  if (wait.length) {
+    result = `<section class="panel" style="margin-bottom:12px"><div class="working"><div class="spin"></div><div><b>${esc(wait[wait.length - 1].label)}</b>
+      <div class="small muted">Usually 1–2 minutes. You can keep browsing — this page updates by itself.</div></div></div></section>`;
+  }
+  if (lp && lp.ids) {
+    const rows = lp.ids.map(byId).filter(Boolean).sort((a, b) => (b.profit ?? -1e9) - (a.profit ?? -1e9));
+    const deals = rows.filter(l => l.deal), rest = rows.filter(l => !l.deal);
+    const st = lp.stages || {}, skipped = lp.not_valued || [];
+    result += `<section class="panel"><h3 style="margin-bottom:2px">Last page you analyzed</h3>
+      <p class="small muted" style="margin:0">${esc(SITE[lp.site] || lp.site)}${lp.query ? ` · “${esc(lp.query)}”` : ""} · ${lp.ids.length} listing${lp.ids.length > 1 ? "s" : ""} · ${ago(lp.at)}${lp.page_url ? ` · <a href="${esc(lp.page_url)}" target="_blank" rel="noopener">open page</a>` : ""}</p>
+      <div class="stat"><div><b>${deals.length}</b><span class="small muted">worth buying</span></div><div><b>${st.analyzed || 0}</b><span class="small muted">valued</span></div>
+        ${skipped.length ? `<div><b>${skipped.length}</b><span class="small muted">not valued</span></div>` : ""}</div></section>
+      ${deals.length ? `<div class="deals" style="margin-top:12px">${deals.map(dealRow).join("")}</div>` : `<div class="empty" style="margin-top:12px"><b>No deals on that page</b>Everything there is priced at or above what you could resell it for.</div>`}
+      ${rest.length ? `<section class="sec" style="margin-top:18px"><h3>Everything else on that page</h3><div class="tablewrap"><table class="t"><thead><tr><th>Listing</th><th class="r">Asking</th><th class="r hide-m">Worth</th><th class="r">Profit</th></tr></thead><tbody>${rest.map(miniRow).join("")}</tbody></table></div></section>` : ""}
+      ${skipped.length ? `<p class="small muted" style="margin-top:10px">Not valued: ${skipped.slice(0, 12).map(x => `${esc(x.title)} (${esc({pending: "waiting — daily AI budget used up", skipped: "skipped", error: "AI error"}[x.reason] || x.reason)})`).join("; ")}${skipped.length > 12 ? "…" : ""}</p>` : ""}`;
+  }
+  return `<div class="head"><div><h2>Analyze a page</h2><p>OLX blocks programs from reading its site, so the bot can't search by itself. Instead, one click on any OLX or Allegro Lokalnie page you open hands those listings to your bot.</p></div></div>
+    ${result}
+    <section class="panel" style="margin-top:${result ? 18 : 0}px"><h3>${lp ? "How to use it" : "Set it up — takes 20 seconds"}</h3>${steps}</section>`;
+}
+function takeImport() {
+  const m = location.hash.match(/^#import=([A-Za-z0-9_-]+)/);
+  if (!m) return false;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/"));
+    const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    if (!p || !SITE[p.site] || !Array.isArray(p.items) || !p.items.length) throw new Error("empty");
+    sessionStorage.setItem("db_import", JSON.stringify(p));
+    return true;
+  } catch { toast("That page couldn't be read. Try clicking the bookmark again.", true); return false; }
+}
+async function handleImport() {
+  let p; try { p = JSON.parse(sessionStorage.getItem("db_import") || "null"); } catch { p = null; }
+  if (!p || !D) return;
+  sessionStorage.removeItem("db_import");
+  tab = "analyze"; history.replaceState(null, "", "#tab=analyze"); render();
+  const n = Math.min(80, p.items.length), where = SITE[p.site];
+  const go = () => send({type: "analyze", site: p.site, query: String(p.query || "").slice(0, 80), page_url: String(p.page_url || "").slice(0, 300),
+    items: p.items.slice(0, 80)}, `Valuing ${n} listing${n > 1 ? "s" : ""} from ${where}`);
+  if (p.k && p.k === store.get("bmkey", null)) { await go(); return; }
+  dialog("Analyze these listings?", `<p>${n} listing${n > 1 ? "s" : ""} from ${esc(where)}${p.query ? ` (“${esc(p.query)}”)` : ""}.</p>
+    <p class="small muted">This didn't come from the bookmark made on this device, so please confirm. To skip this question next time, drag the button on the “Analyze a page” tab to your bookmarks bar again.</p>`, "Analyze", go);
+}
+
 function viewSearches() {
-  return `<div class="head"><div><h2>Searches</h2><p>What the bot checks every ${D.interval_min} minutes. A price range keeps out cheap accessories and saves AI cost.</p></div>
+  return `<div class="head"><div><h2>Searches</h2><p>${D.auto_scan ? `What the bot checks every ${D.interval_min} minutes. A price range keeps out cheap accessories and saves AI cost.` :
+      "Groups for what you analyze. A page you analyze joins the search with the same words, or starts a new one. Prices are learned per item, so every page you analyze makes the next valuation better."}</p></div>
       <button class="btn primary" data-act="watch-add">Add search</button></div>
     <div class="tablewrap"><table class="t"><thead><tr><th>Search</th><th class="r">Price range</th><th class="r">New / 24 h</th><th class="r">Deals / 7 d</th><th class="hide-m">Status</th><th></th></tr></thead><tbody>
     ${D.watches.map(w => `<tr><td><b>${esc(w.name)}</b><div class="small muted">“${esc(w.query)}”</div></td>
@@ -613,10 +694,10 @@ function viewSettings() {
     </form>
     <div>
       <section class="panel"><h3>Bot status</h3>
-        <div class="kv"><div>Last check</div><div>${ago(h.last_run)}</div><div>Searching</div><div>${D.paused ? "paused" : "on"}</div>
+        <div class="kv"><div>Last run</div><div>${ago(h.last_run)}</div>
           <div>E-mail</div><div>${D.email_on ? "on" : `<span class="neg">not set up</span>`}</div>
-          <div>Waiting for analysis</div><div>${h.waiting}</div><div>OLX</div><div>${h.olx_fail_streak ? `<span class="neg">${h.olx_fail_streak} failed checks</span>` : "ok"}</div></div>
-        <div class="dlg-actions" style="justify-content:flex-start"><button class="btn" data-act="pause">${D.paused ? "Resume searching" : "Pause all searching"}</button></div>
+          <div>Waiting for analysis</div><div>${h.waiting}</div><div>Automatic OLX checks</div><div>${!D.auto_scan ? "off · you use the Analyze button" : h.olx_fail_streak ? `<span class="neg">${h.olx_fail_streak} failed checks</span>` : "ok"}</div></div>
+        ${D.auto_scan ? `<div class="dlg-actions" style="justify-content:flex-start"><button class="btn" data-act="pause">${D.paused ? "Resume searching" : "Pause all searching"}</button></div>` : ""}
         ${(h.last_errors || []).length ? `<p class="small neg" style="margin-top:8px">Last check problems: ${esc(h.last_errors.join("; "))}</p>` : ""}
       </section>
       <section class="panel" style="margin-top:12px"><h3>Messages from the bot</h3>
@@ -633,7 +714,7 @@ function viewSettings() {
 function render() {
   if (!D) return;
   renderHeader();
-  const v = {deals: viewDeals, listings: viewListings, flips: viewFlips, prices: viewPrices, searches: viewSearches, settings: viewSettings}[tab];
+  const v = {deals: viewDeals, analyze: viewAnalyze, listings: viewListings, flips: viewFlips, prices: viewPrices, searches: viewSearches, settings: viewSettings}[tab];
   const m = $("#main"), y = window.scrollY, active = document.activeElement && document.activeElement.id;
   m.innerHTML = v();
   if (active && $("#" + active)) { const el = $("#" + active); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
@@ -659,7 +740,7 @@ function openListing(id) {
       ${tagHtml(l, true)}
     </div>
     <div class="actions" style="justify-content:flex-start">
-      <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on OLX</a>
+      <a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open on ${siteName(l)}</a>
       ${bought(l) ? `<span class="chip g">in your stock</span>` : `<button class="btn" data-buy="${l.id}">I bought it</button>`}
       ${fbButtons(l)}
       <button class="btn ${fb(l) === "wrong" ? "on-bad" : ""}" data-fb="wrong" data-id="${l.id}" title="The valuation is wrong — don't learn from this listing">Valuation is wrong</button>
@@ -835,10 +916,11 @@ function route() {
   if (h.get("listing")) openListing(+h.get("listing"));
   if (h.get("buy")) { const id = +h.get("buy"); if (byId(id)) { openListing(id); buyDialog(id); } }
 }
-window.addEventListener("hashchange", () => D && route());
+window.addEventListener("hashchange", () => { if (takeImport()) { if (D) handleImport(); return; } if (D) route(); });
 
 /* ───────────── start ───────────── */
 (function start() {
+  takeImport();
   const saved = store.get("session", null);
   if (params.get("data")) { session = {pass: params.get("pw") || "", token: null, repo: "preview"}; load(true); }
   else if (saved && saved.pass) { session = saved; load(true); }
