@@ -126,6 +126,7 @@ input[type=checkbox]{accent-color:var(--green);width:16px;height:16px}
 .nums div{display:flex;flex-direction:column;line-height:1.25}
 .nums b{color:var(--ink);font:600 15px var(--body);font-variant-numeric:tabular-nums}
 .nums .hi b{color:var(--green)}
+.nums .lo b{color:var(--amber)}
 .nums i{font-style:normal;font-size:11.5px}
 .actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .right .actions{display:grid;grid-template-columns:1fr auto auto;gap:6px}
@@ -558,7 +559,9 @@ function dealRow(l) {
       <div class="nums">
         <div><span>Asking${l.negotiable ? " · negotiable" : ""}</span><b>${zl(l.price)}</b></div>
         <div><span>Resell for</span><b>~${zl(l.resale)}</b></div>
-        ${l.max_buy ? `<div class="hi" title="The most you can pay and still make your minimum profit and margin"><span>Pay max</span><b>${zl(l.max_buy)}</b></div>` : `<div><span>Worth</span><b>${zl(l.value)}</b></div>`}
+        ${!l.max_buy ? `<div><span>Worth</span><b>${zl(l.value)}</b></div>`
+          : l.price <= l.max_buy ? `<div class="hi" title="Even at the full asking price you keep your minimum profit (you could pay up to ${zl(l.max_buy)})"><span>At asking price</span><b>✓ worth it</b></div>`
+          : `<div class="lo" title="Above this you'd make less than your minimum profit"><span>Get it down to</span><b>${zl(l.max_buy)}</b></div>`}
         ${l.offer && l.offer < l.price ? `<div title="A sensible opening offer"><span>Offer</span><b>${zl(l.offer)}</b></div>` : `<div><span>Worth</span><b>${zl(l.value)}</b></div>`}
       </div>
       <div class="actions">
@@ -894,7 +897,9 @@ function openListing(id) {
       <button class="btn ${fb(l) === "wrong" ? "on-bad" : ""}" data-fb="wrong" data-id="${l.id}" title="The valuation is wrong — don't learn from this listing">Valuation is wrong</button>
     </div>
     ${l.max_buy || l.get_note ? `<div class="sec"><h4>How to buy it</h4>
-      ${l.max_buy ? `<p>Pay at most <b>${zl(l.max_buy)}</b> to keep your minimum profit${l.offer ? `. ${l.offer < l.price ? `Open with <b>${zl(l.offer)}</b>${l.negotiable ? " — it's marked negotiable" : ""}` : "The asking price is already below that"}` : ""}.</p>` : `<p>At this price there's no profit to be made, whatever you offer.</p>`}
+      ${!l.max_buy ? `<p>There's no profit to be made on this one, whatever you offer.</p>`
+        : l.price <= l.max_buy ? `<p>Worth buying even at the full asking price of <b>${zl(l.price)}</b>.${l.offer && l.offer < l.price ? ` Try <b>${zl(l.offer)}</b> first${l.negotiable ? " — it's marked negotiable" : ""}, for a bit more profit.` : ""}</p>`
+        : `<p>Too expensive as listed: you'd need to get it down to <b>${zl(l.max_buy)}</b> to keep your minimum profit.${l.offer ? ` Open with <b>${zl(l.offer)}</b>.` : ""}</p>`}
       <p class="small muted">Getting it to you: ${esc(l.get_note || "–")} (${zl(l.get_cost)}).${l.supply ? ` Market: ${l.supply} listing${l.supply > 1 ? "s" : ""} of this model seen in the last 7 days${l.supply >= 25 ? " — lots of competition, resale estimate lowered a bit" : ""}.` : ""}${l.sell_days ? ` Similar ones sell in ~${l.sell_days} days.` : ""}</p></div>` : ""}
     <div class="sec"><h4>What's included and what it's worth</h4>
       <table class="t"><tbody>${comps}</tbody></table>
