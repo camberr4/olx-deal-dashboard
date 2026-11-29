@@ -34,7 +34,7 @@ function dealBotGrab(DASH, KEY) {
         condition: (params.match(/Stan:\s*([^\n]+)/i) || [])[1] || "", params: params.replace(/\n+/g, "; "),
         delivery: /Pakietem Ochronnym/i.test(prices) || !!tid("ad-price-with-delivery-container"),
         desc: txt(tid("ad_description")).replace(/^Opis\s*/i, ""),
-        location: loc.slice(0, 2).join(", "), posted: txt(tid("ad-posted-at")),
+        location: loc[0] || "", region: loc[1] || "", posted: txt(tid("ad-posted-at")),
         seller: /firma|biznes/i.test(txt(tid("trader-title"))) ? "business" : "private",
         seller_since: txt(tid("member-since")), rating: txt(tid("user-score-widget")) || txt(tid("score-widget-empty")),
         last_seen: txt(tid("lastSeenBox")),
