@@ -212,6 +212,22 @@ dialog form{padding:20px 22px}
 
 /* sync + toast */
 .sync{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--header);color:var(--header-ink);border:1px solid var(--header-line);border-radius:999px;padding:9px 16px;font-size:14px;z-index:50;display:flex;gap:10px;align-items:center;box-shadow:var(--shadow-lg)}
+.sync .sync-body{display:flex;flex-direction:column;gap:6px;min-width:220px}
+.sync #syncPct{font-weight:700;font-size:13px}
+.sync.done{border-color:var(--green)} .sync.done .spin{display:none}
+.sync .go{all:unset;cursor:pointer;text-decoration:underline;font-weight:600;margin-left:4px}
+.pbar{height:10px;border-radius:999px;background:var(--line);overflow:hidden;position:relative}
+.pbar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--blue);transition:width .6s ease}
+.pbar.ok i{background:var(--green)}
+.pbar.small-bar{height:5px;background:var(--header-line)}
+.pbar.small-bar i{background:var(--header-ink)}
+.prog h3{margin:0 0 2px}
+.prog .pbar{margin:14px 0 10px}
+.prog .steps{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0;padding:0;font-size:13px;color:var(--muted)}
+.prog .steps li{display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:var(--surface-2,var(--line))}
+.prog .steps li.on{color:var(--ink);font-weight:700;background:var(--blue-soft)}
+.prog .steps li.ok{color:var(--green)}
+.prog .tally{display:flex;gap:22px;margin-top:12px}.prog .tally b{font:800 22px/1.1 var(--display);display:block}
 .spin{width:14px;height:14px;border:2px solid var(--header-muted);border-top-color:var(--header-ink);border-radius:50%;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .toast{position:fixed;right:16px;top:72px;z-index:60;background:var(--raised);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--green);border-radius:10px;padding:10px 14px;font-size:14px;box-shadow:var(--shadow-lg);max-width:360px}
@@ -281,7 +297,7 @@ dialog form{padding:20px 22px}
 
 <div id="drawerWrap" class="hidden"><div class="scrim" data-close></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="Listing details"><div class="in" id="drawer"></div></aside></div>
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
-<div id="sync" class="sync hidden"><div class="spin"></div><span id="syncText"></span></div>
+<div id="sync" class="sync hidden" role="status" aria-live="polite"><div class="spin"></div><div class="sync-body"><span id="syncText"></span><div class="pbar small-bar hidden" id="syncBar"><i></i></div></div><span id="syncPct" class="num"></span></div>
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="grab.js"></script>
@@ -405,7 +421,7 @@ async function send(cmd, label) {
   try { await gh(`/dispatches`, {method: "POST", body: JSON.stringify({event_type: "olx-command"})}); } catch {}
   pending.push({id, cmd, label, at: Date.now()});
   store.set("pending", pending);
-  syncUi(); render(); schedulePoll(15000);
+  syncUi(); render(); schedulePoll(15000); progressTick();
   return true;
 }
 function reconcile() {
@@ -417,6 +433,13 @@ function reconcile() {
   }
   pending = keep; store.set("pending", pending);
   for (const [p, r] of done) {
+    if (p.cmd.type === "analyze") {
+      const lp = D.last_page, rows = lp && lp.cmd === p.id ? (lp.ids || []).map(byId).filter(Boolean) : null;
+      lastBatch = {label: p.label, at: Date.now(), took: Date.now() - p.at, cmd: p.id, ok: r.ok,
+        total: rows ? rows.length : null, deals: rows ? rows.filter(l => l.deal).length : 0,
+        leads: rows ? rows.filter(l => l.possible && !l.deal).length : 0};
+      store.set("lastBatch", lastBatch);
+    }
     if (p.cmd.type === "analyze" && r.ok) for (const it of p.cmd.items || []) if (it.desc) {
       const l = L().find(x => sameListing(x, it)); if (l) { checked[l.id] = Date.now(); delete opened[l.id]; }
     }
@@ -426,11 +449,92 @@ function reconcile() {
   for (const k of Object.keys(opened)) if (Date.now() - opened[k] > 20 * 60000) delete opened[k];
   store.set("checked", checked); store.set("opened", opened);
 }
+/* live progress of an analysis: the bot writes it (encrypted) to the bot-progress branch while it works */
+let prog = null, progT = null, lastBatch = store.get("lastBatch", null);
+async function fetchProgress() {
+  if (!session.token || params.get("data")) return null;
+  const [o, r] = session.repo.split("/");
+  try {
+    const res = await fetch(`https://api.github.com/repos/${o}/${r}/contents/progress.enc.json?ref=bot-progress&t=${Date.now()}`,
+      {headers: {Authorization: `Bearer ${session.token}`, Accept: "application/vnd.github.raw+json"}, cache: "no-store"});
+    if (!res.ok) return null;
+    return await decryptJSON(await res.text(), session.pass);
+  } catch { return null; }
+}
+function progressTick() {
+  clearTimeout(progT);
+  if (!pendingAnalyze().length) { progT = null; return; }
+  fetchProgress().then(p => { if (p) prog = p; syncUi(); progressUi(); })
+    .finally(() => { progT = setTimeout(progressTick, 5000); });
+}
+const secs = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`; };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const STEPS = ["Sent", "Bot started", "Valuing", "Photo check", "Saving"];
+function progressInfo() {
+  const wait = pendingAnalyze();
+  if (!wait.length) return null;
+  const first = wait[0], ids = wait.map(w => w.id), el = Date.now() - first.at;
+  const mine = prog && (prog.cmds || []).some(c => ids.includes(c)) ? prog : null;
+  const more = wait.length > 1 ? ` · ${wait.length - 1} more queued` : "";
+  if (!mine) {
+    const busy = prog && prog.stage !== "saving" && Date.now() - new Date(prog.at) < 3 * 60000;
+    return {pct: Math.min(14, 4 + el / 6000), step: 0, label: first.label,
+      title: busy ? "Waiting for the previous analysis to finish" : "Sent — waiting for GitHub to start your bot",
+      sub: `${secs(el)} so far · it usually starts within a minute${more}`};
+  }
+  const d = mine.done || 0, t = mine.total || 0, tally = {deals: mine.deals || 0, leads: mine.leads || 0};
+  const base = {label: first.label, tally, sub: `${secs(el)} so far${more}`};
+  if (mine.stage === "started") return {...base, pct: 18, step: 1, title: "Bot started — reading the page"};
+  if (mine.stage === "valuing") return {...base, pct: 20 + 55 * (t ? d / t : 1), step: 2,
+    title: t ? `Valuing listings: ${d} of ${t}` : "Valuing listings"};
+  if (mine.stage === "photos") return {...base, pct: 76 + 18 * (t ? d / t : 1), step: 3,
+    title: `Checking ${plural(t, "possible deal", "possible deals")} with photos: ${d} of ${t}`};
+  return {...base, pct: 96, step: 4, title: "Saving results to your dashboard"};
+}
+function progressHtml(pi) {
+  const tally = pi.tally ? `<div class="tally"><div><b>${pi.tally.deals}</b><span class="small muted">deals so far</span></div><div><b>${pi.tally.leads}</b><span class="small muted">leads so far</span></div></div>` : "";
+  return `<h3>${esc(pi.title)}</h3><p class="small muted" style="margin:0">${esc(pi.label)} · ${esc(pi.sub)}</p>
+    <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pi.pct)}"><i style="width:${pi.pct.toFixed(1)}%"></i></div>
+    <ol class="steps">${STEPS.map((s, i) => `<li class="${i < pi.step ? "ok" : i === pi.step ? "on" : ""}">${i < pi.step ? "✓" : i + 1 + "."} ${s}</li>`).join("")}</ol>${tally}`;
+}
+function doneHtml(b) {
+  const good = b.deals || b.leads;
+  return `<h3>${good ? "✓ Done — found something" : "✓ Done — nothing worth buying"}</h3>
+    <p class="small muted" style="margin:0">${esc(b.label)} · finished ${ago(new Date(b.at).toISOString())}${b.took ? ` · took ${secs(b.took)}` : ""}</p>
+    <div class="pbar ok"><i style="width:100%"></i></div>
+    <div class="tally"><div><b>${b.total ?? "–"}</b><span class="small muted">listings</span></div><div><b>${b.deals}</b><span class="small muted">deals (+${zl(D.settings.profit)})</span></div><div><b>${b.leads}</b><span class="small muted">leads to check</span></div></div>`;
+}
+function progressUi() {
+  const box = $("#progBox"); if (!box) return;
+  const pi = progressInfo();
+  if (pi) { box.innerHTML = progressHtml(pi); box.classList.remove("hidden"); return; }
+  if (lastBatch && Date.now() - lastBatch.at < 10 * 60000) { box.innerHTML = doneHtml(lastBatch); box.classList.remove("hidden"); return; }
+  box.classList.add("hidden");
+}
+let doneT;
 function syncUi() {
-  const el = $("#sync");
-  if (!pending.length) { el.classList.add("hidden"); return; }
-  el.classList.remove("hidden");
-  $("#syncText").textContent = pending.length === 1 ? `Applying “${pending[0].label}” — about 1–2 min` : `Applying ${pending.length} changes — about 1–2 min`;
+  const el = $("#sync"), bar = $("#syncBar"), pct = $("#syncPct");
+  const pi = progressInfo();
+  el.classList.remove("done");
+  if (pi) {
+    el.classList.remove("hidden"); bar.classList.remove("hidden");
+    $("#syncText").textContent = pi.title + (pi.tally && (pi.tally.deals || pi.tally.leads) ? ` · ${plural(pi.tally.deals, "deal", "deals")}, ${plural(pi.tally.leads, "lead", "leads")}` : "");
+    bar.firstElementChild.style.width = pi.pct.toFixed(1) + "%"; pct.textContent = Math.round(pi.pct) + "%";
+    return;
+  }
+  bar.classList.add("hidden"); pct.textContent = "";
+  if (pending.length) {
+    el.classList.remove("hidden");
+    $("#syncText").textContent = pending.length === 1 ? `Applying “${pending[0].label}” — about 1–2 min` : `Applying ${pending.length} changes — about 1–2 min`;
+    return;
+  }
+  if (lastBatch && Date.now() - lastBatch.at < 90000) {
+    el.classList.remove("hidden"); el.classList.add("done");
+    $("#syncText").innerHTML = `✓ Done: ${esc(plural(lastBatch.deals, "deal", "deals"))}, ${esc(plural(lastBatch.leads, "lead", "leads"))}${lastBatch.total != null ? ` from ${lastBatch.total} listings` : ""}<button class="go" data-tab="${lastBatch.deals || lastBatch.leads ? "deals" : "analyze"}">See them</button>`;
+    clearTimeout(doneT); doneT = setTimeout(syncUi, 90000 - (Date.now() - lastBatch.at) + 50);
+    return;
+  }
+  el.classList.add("hidden");
 }
 // pending changes shown immediately
 function pendingFeedback(id) { let k = null; for (const p of pending) if (p.cmd.type === "feedback" && p.cmd.listing_id === id) k = p.cmd.kind; return k; }
@@ -468,7 +572,7 @@ async function load(first = false) {
   pending = store.get("pending", pending); opened = store.get("opened", opened); checked = store.get("checked", checked);
   try {
     D = await fetchData();
-    reconcile(); syncUi();
+    reconcile(); syncUi(); if (pendingAnalyze().length && !progT) progressTick();
     $("#connect").classList.add("hidden"); $("#app").classList.remove("hidden");
     render(); if (first) route();
     handleImport();
@@ -476,7 +580,7 @@ async function load(first = false) {
     if (first || !D) { showConnect(e.message); return; }
     toast(e.message, true);
   }
-  schedulePoll(pending.length ? 15000 : Object.keys(opened).length ? 20000 : 120000);
+  schedulePoll(pendingAnalyze().length ? (prog && prog.stage === "saving" ? 6000 : 12000) : pending.length ? 15000 : Object.keys(opened).length ? 20000 : 120000);
 }
 function showConnect(err) {
   $("#app").classList.add("hidden"); $("#connect").classList.remove("hidden");
@@ -731,11 +835,7 @@ function viewAnalyze() {
       <li>Click the bookmark. This dashboard opens and your bot values every listing on that page — about 1–2 minutes. Deals also arrive by e-mail.</li></ol>
     <p style="margin:16px 0 6px"><a class="bm" href="${esc(bookmarkletHref())}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, then click it on an OLX page.')" title="Drag me to your bookmarks bar">📊 Analyze deals</a></p>
     <p class="small muted">The bookmark reads only the page you have open and makes no requests to the marketplace. Tip: analyzing a single listing reads its full description, which gives a sharper valuation than a search page.</p>`;
-  let result = "";
-  if (wait.length) {
-    result = `<section class="panel" style="margin-bottom:12px"><div class="working"><div class="spin"></div><div><b>${esc(wait[wait.length - 1].label)}</b>
-      <div class="small muted">Usually 1–2 minutes. You can keep browsing — this page updates by itself.</div></div></div></section>`;
-  }
+  let result = `<section class="panel prog hidden" id="progBox" style="margin-bottom:12px"></section>`;
   if (lp && lp.ids) {
     const rows = lp.ids.map(byId).filter(Boolean).sort((a, b) => (b.profit ?? -1e9) - (a.profit ?? -1e9));
     const deals = rows.filter(l => l.deal), leads = rows.filter(l => l.possible && !l.deal);
@@ -877,6 +977,7 @@ function render() {
   const v = {deals: viewDeals, analyze: viewAnalyze, listings: viewListings, flips: viewFlips, prices: viewPrices, searches: viewSearches, settings: viewSettings}[tab];
   const m = $("#main"), y = window.scrollY, active = document.activeElement && document.activeElement.id;
   m.innerHTML = v();
+  progressUi();
   if (active && $("#" + active)) { const el = $("#" + active); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); }
   window.scrollTo(0, y);
 }
@@ -1101,9 +1202,9 @@ function route() {
   if (h.get("buy")) { const id = +h.get("buy"); if (byId(id)) { openListing(id); buyDialog(id); } }
 }
 window.addEventListener("storage", ev => {
-  if (!D || !ev.key || !/^db_(pending|opened|checked)$/.test(ev.key)) return;
-  pending = store.get("pending", []); opened = store.get("opened", {}); checked = store.get("checked", {});
-  syncUi(); render(); if (pending.length) schedulePoll(15000);
+  if (!D || !ev.key || !/^db_(pending|opened|checked|lastBatch)$/.test(ev.key)) return;
+  pending = store.get("pending", []); opened = store.get("opened", {}); checked = store.get("checked", {}); lastBatch = store.get("lastBatch", null);
+  syncUi(); render(); if (pending.length) { schedulePoll(15000); progressTick(); }
 });
 window.addEventListener("hashchange", () => { if (takeImport()) { if (D) handleImport(); return; } if (D) route(); });
 
