@@ -436,7 +436,9 @@ function chipsFor(l) {
   c.push(`<span class="chip">posted ${ago(l.created)}</span>`);
   if (l.bought_olx) c.push(`<span class="chip r">bought by someone via OLX Delivery</span>`);
   else if (l.status !== "active") c.push(`<span class="chip r">listing gone</span>`);
-  else if (l.delivery) c.push(`<span class="chip">${l.site === "al" ? "delivery" : "OLX Delivery"}</span>`);
+  else if (l.site === "al") c.push(`<span class="chip">${l.delivery ? "delivery" : "pickup only"}</span>`);
+  else c.push(l.delivery ? `<span class="chip g" title="Buy with Przesyłka OLX: you pay through OLX and get buyer protection">✓ Buy on OLX</span>`
+    : `<span class="chip a" title="No OLX buy option: pickup in person or pay the seller directly (no buyer protection)">no OLX buy option</span>`);
   if (l.site === "al") c.push(`<span class="chip">Allegro Lokalnie</span>`);
   if (l.verified === "confirm" || l.verified === "corrected") c.push(`<span class="chip g">checked${l.photos_checked ? " with photos" : ""}</span>`);
   if (l.confidence === "low") c.push(`<span class="chip a">thin price data</span>`);
@@ -482,6 +484,7 @@ function viewDeals() {
   let rows = L().filter(l => (l.deal || l.possible) && !bought(l));   // bought ones live in My flips
   if (ui.hideGone) rows = rows.filter(l => l.status === "active" && !l.bought_olx);
   if (ui.hideBad) rows = rows.filter(l => fb(l) !== "bad");
+  if (ui.onlyBuy) rows = rows.filter(l => l.delivery);
   if (ui.watch) rows = rows.filter(l => String(l.watch_id) === String(ui.watch));
   if (ui.q) { const q = ui.q.toLowerCase(); rows = rows.filter(l => (l.title + " " + (l.components || []).map(c => c.name).join(" ") + " " + (l.city || "")).toLowerCase().includes(q)); }
   const key = {profit: l => -(l.profit ?? 0), newest: l => -new Date(l.first_seen), margin: l => -(l.margin ?? 0), close: l => l.km ?? 1e9}[ui.sort];
@@ -499,6 +502,7 @@ function viewDeals() {
       </select>
       <label class="chk"><input type="checkbox" id="fg" ${ui.hideGone ? "checked" : ""}> Only still available</label>
       <label class="chk"><input type="checkbox" id="fb" ${ui.hideBad ? "checked" : ""}> Hide 👎</label>
+      <label class="chk" title="Only listings you can buy with Przesyłka OLX (buyer protection, no meeting)"><input type="checkbox" id="fbuy" ${ui.onlyBuy ? "checked" : ""}> Only with OLX buy option</label>
     </div>
     ${leads.length ? `<section class="sec" style="margin:0 0 22px"><h3 style="margin-bottom:2px">Leads to check · ${leads.length}</h3>
       <p class="small muted" style="margin:0 0 10px">Priced well going by the title alone. Click <b>Check details</b>, then your <b>Analyze deals</b> bookmark on that page: the bot reads the description and photos and confirms or drops it.</p>
@@ -795,7 +799,7 @@ function openListing(id) {
     <div class="sec"><h4>Condition & risks</h4>
       ${l.summary ? `<p>${esc(l.summary)}</p>` : ""}${list("Defects", l.defects)}${list("Watch out", l.flags)}${list("Unclear", l.missing)}
       ${l.photo_notes ? `<p><b>Photos:</b> ${esc(l.photo_notes)}</p>` : ""}${list("Ask the seller", l.tips)}
-      <p class="small muted">Scam risk ${esc(l.scam_risk || "?")} · ${l.business ? "business" : "private"} seller${l.seller_since ? ", on OLX since " + esc(l.seller_since) : ""} · ${esc(l.city || "")}${l.region ? ", " + esc(l.region) : ""}${l.km != null ? ` (${l.km} km)` : ""}${l.delivery ? " · OLX Delivery" : ""}${l.bought_olx ? " · <span class='neg'>someone bought it via OLX Delivery</span>" : ""}</p></div>
+      <p class="small muted">Scam risk ${esc(l.scam_risk || "?")} · ${l.business ? "business" : "private"} seller${l.seller_since ? ", on OLX since " + esc(l.seller_since) : ""} · ${esc(l.city || "")}${l.region ? ", " + esc(l.region) : ""}${l.km != null ? ` (${l.km} km)` : ""}${l.site === "al" ? (l.delivery ? " · delivery" : " · pickup only") : l.delivery ? " · <b>can be bought on OLX</b> (Przesyłka OLX, buyer protection)" : " · <b>no OLX buy option</b>: pickup or pay the seller directly, no buyer protection"}${l.bought_olx ? " · <span class='neg'>someone bought it via OLX Delivery</span>" : ""}</p></div>
     ${l.description ? `<div class="sec"><h4>Seller's description</h4><p class="small" style="white-space:pre-wrap">${esc(l.description)}</p></div>` : ""}`;
   $("#drawerWrap").classList.remove("hidden");
   $("#drawer").querySelector("[data-close]").focus();
@@ -939,6 +943,7 @@ document.addEventListener("change", ev => {
   else if (id === "fl") ui.lfilter = ev.target.value;
   else if (id === "fg") ui.hideGone = ev.target.checked;
   else if (id === "fb") ui.hideBad = ev.target.checked;
+  else if (id === "fbuy") ui.onlyBuy = ev.target.checked;
   else return;
   saveUi(); render();
 });
