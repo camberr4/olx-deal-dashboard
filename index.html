@@ -240,6 +240,22 @@ details summary{cursor:pointer}
 .prog .steps li.ok{color:var(--green)}
 .prog .tally{display:flex;gap:22px;margin-top:12px}.prog .tally b{font:800 22px/1.1 var(--display);display:block}
 
+.queue{list-style:none;margin:0;padding:0}
+.queue li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.queue li:last-child{border-bottom:0}
+.queue .qn{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:13px;font-weight:700;background:var(--sunk);color:var(--muted)}
+.queue li.run .qn{background:var(--blue-soft)} .queue li.run .qn .spin{border-color:var(--line-2);border-top-color:var(--blue)}
+.queue li.done .qn{background:var(--green-soft);color:var(--green)}
+.queue .qt{flex:1;min-width:0;display:flex;flex-direction:column}
+.queue .qt b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue .qt span{font-size:13px;color:var(--muted)}
+.queue li.wait .qt b{color:var(--ink-2)}
+.queue .qres{display:flex;gap:10px;align-items:baseline;font-size:13.5px;white-space:nowrap}
+.pbar.thin{height:5px;margin-top:6px}
+.qsep{height:1px;background:var(--line);margin:18px 0 14px}
+.qhead h3{margin:0 0 4px}
+@media (max-width:960px){.queue .qres{display:none}}
+
 /* ── Flips ── */
 .q-bar{height:14px;background:var(--sunk);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:14px 0 6px;position:relative}
 .q-bar .fill{height:100%;background:var(--green)}
@@ -520,10 +536,9 @@ function reconcile() {
   pending = keep; store.set("pending", pending);
   for (const [p, r] of done) {
     if (p.cmd.type === "analyze") {
-      const lp = D.last_page, rows = lp && lp.cmd === p.id ? (lp.ids || []).map(byId).filter(Boolean) : null;
+      const rp = (D.recent_pages || []).find(x => x.cmd === p.id);
       lastBatch = {label: p.label, at: Date.now(), took: Date.now() - p.at, cmd: p.id, ok: r.ok,
-        total: rows ? rows.length : null, deals: rows ? rows.filter(l => l.deal).length : 0,
-        leads: rows ? rows.filter(l => l.possible && !l.deal).length : 0};
+        total: rp ? rp.n : null, deals: rp ? rp.deals : 0, leads: rp ? rp.leads : 0};
       store.set("lastBatch", lastBatch);
     }
     if (p.cmd.type === "analyze" && r.ok) for (const it of p.cmd.items || []) if (it.desc) {
@@ -590,12 +605,50 @@ function doneHtml(b) {
     <div class="pbar ok"><i style="width:100%"></i></div>
     <div class="tally"><div><b>${b.total ?? "–"}</b><span class="small muted">listings</span></div><div><b>${b.deals}</b><span class="small muted">deals (+${zl(D.settings.profit)})</span></div><div><b>${b.leads}</b><span class="small muted">leads to check</span></div></div>`;
 }
+/* every scan you sent, one after another: running, queued, then the finished ones */
+function queueRows() {
+  const wait = pendingAnalyze();
+  const live = prog && Date.now() - new Date(prog.at) < 10 * 60000 ? prog : null;
+  const inRun = id => !!(live && (live.cmds || []).includes(id));
+  const runPi = progressInfo();
+  let qpos = 0;
+  const rows = wait.map(p => {
+    if (inRun(p.id)) return {cls: "run", label: p.label, sent: p.at, status: runPi ? runPi.title : "Working…", pct: runPi ? runPi.pct : null};
+    qpos++;
+    const anyRunning = wait.some(x => inRun(x.id)) || (live && live.stage !== "saving");
+    return {cls: "wait", label: p.label, sent: p.at,
+      status: anyRunning ? `Queued · ${qpos === 1 ? "next" : "#" + qpos + " in line"} — starts when the current scan finishes`
+        : qpos === 1 ? "Waiting for GitHub to start your bot" : `Queued · #${qpos} in line`};
+  });
+  const waitIds = new Set(wait.map(p => p.id));
+  const done = (D.recent_pages || []).filter(x => !waitIds.has(x.cmd) && Date.now() - new Date(x.at) < 24 * 36e5).slice(0, 8)
+    .map(x => ({cls: "done", label: `${SITE[x.site] || x.site}${x.query ? ` · “${x.query}”` : ""}${x.kind === "listing" ? " · single listing" : ""}`, sent: new Date(x.at), x}));
+  return [...rows, ...done];
+}
+function queueHtml(rows) {
+  return `<ol class="queue">${rows.map((r, i) => {
+    const x = r.x;
+    const right = r.cls === "done"
+      ? `<span class="qres">${x.deals ? `<b class="pos">${plural(x.deals, "deal", "deals")}</b>` : ""}${x.leads ? `<b style="color:var(--amber)">${plural(x.leads, "lead", "leads")}</b>` : ""}${!x.deals && !x.leads ? `<span class="muted">nothing worth buying</span>` : ""}${x.best ? `<span class="muted">best ${signed(x.best)}</span>` : ""}</span>`
+      : r.pct != null ? `<span class="qres"><b class="num">${Math.round(r.pct)}%</b></span>` : `<span class="qres muted">waiting</span>`;
+    const sub = r.cls === "done"
+      ? `${x.n} listing${x.n === 1 ? "" : "s"}${x.waiting ? ` · ${x.waiting} not valued yet` : ""} · ${ago(new Date(r.sent).toISOString())}${x.page_url ? ` · <a href="${esc(x.page_url)}" target="_blank" rel="noopener">open page</a>` : ""}`
+      : `${esc(r.status)} · sent ${ago(new Date(r.sent).toISOString())}`;
+    return `<li class="${r.cls}"><span class="qn" aria-hidden="true">${r.cls === "done" ? "✓" : r.cls === "run" ? `<span class="spin"></span>` : i + 1}</span>
+      <div class="qt"><b>${esc(r.label)}</b><span>${sub}</span>${r.cls === "run" && r.pct != null ? `<div class="pbar thin"><i style="width:${r.pct.toFixed(1)}%"></i></div>` : ""}</div>${right}</li>`;
+  }).join("")}</ol>`;
+}
 function progressUi() {
   const box = $("#progBox"); if (!box) return;
-  const pi = progressInfo();
-  if (pi) { box.innerHTML = progressHtml(pi); box.classList.remove("hidden"); return; }
-  if (lastBatch && Date.now() - lastBatch.at < 10 * 60000) { box.innerHTML = doneHtml(lastBatch); box.classList.remove("hidden"); return; }
-  box.classList.add("hidden");
+  const pi = progressInfo(), rows = queueRows();
+  const active = rows.filter(r => r.cls !== "done").length;
+  let top = "";
+  if (pi) top = progressHtml(pi);
+  else if (lastBatch && Date.now() - lastBatch.at < 10 * 60000) top = doneHtml(lastBatch);
+  if ((!top && !rows.length) || (tab === "overview" && !top && !active)) { box.classList.add("hidden"); return; }
+  const list = rows.length ? `<div class="qhead"><h3>Your scans${active ? ` <span class="sub">${active} in progress or queued</span>` : ` <span class="sub">last 24 hours</span>`}</h3></div>${queueHtml(rows)}` : "";
+  box.innerHTML = top + (top && list ? `<div class="qsep"></div>` : "") + list;
+  box.classList.remove("hidden");
 }
 let doneT;
 function syncUi() {
@@ -604,7 +657,8 @@ function syncUi() {
   el.classList.remove("done");
   if (pi) {
     el.classList.remove("hidden"); bar.classList.remove("hidden");
-    $("#syncText").textContent = pi.title + (pi.tally && (pi.tally.deals || pi.tally.leads) ? ` · ${plural(pi.tally.deals, "deal", "deals")}, ${plural(pi.tally.leads, "lead", "leads")}` : "");
+    const nq = pendingAnalyze().length - 1;
+    $("#syncText").textContent = pi.title + (pi.tally && (pi.tally.deals || pi.tally.leads) ? ` · ${plural(pi.tally.deals, "deal", "deals")}, ${plural(pi.tally.leads, "lead", "leads")}` : "") + (nq > 0 ? ` · +${nq} queued` : "");
     bar.firstElementChild.style.width = pi.pct.toFixed(1) + "%"; pct.textContent = Math.round(pi.pct) + "%";
     return;
   }
